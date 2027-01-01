@@ -135,16 +135,39 @@ void check_generator(const std::string& dir, const pth::Checkpoint& cases, const
     std::vector<float> out(size_t(full.out_samples())), again(out.size());
     if (out.size() != ref.size()) throw std::runtime_error("unexpected length of the reference");
     full.infer(in, out.data());
-    check("whole window against the reference, dB", snr_db(ref.data(), out.data(), ref.size()), 60, true);
-    check("largest difference", worst(ref, out), 2e-3, false);
+    // the reference itself moves by 49 .. 78 dB when its inputs change by a rounding error (3e-7): the second synthesis
+    // interpolates phases over the shorter arc, and a phase difference near 180 degrees can go either way
+    check("whole window against the reference, dB", snr_db(ref.data(), out.data(), ref.size()), 50, true);
+    check("largest difference", worst(ref, out), 5e-3, false);
     full.infer(in, again.data());
     check("same call twice: largest difference", worst(out, again), 0, false);
 
-    const int cuts[][2] = {{1, 0}, {17, 3}, {40, 0}, {52, 8}};
+    // the same inputs four times in a row: long enough for the first frames not to be read
+    const auto four = [](std::vector<float> v) {
+      const size_t n = v.size();
+      v.resize(4 * n);
+      for (size_t i = n; i < v.size(); ++i) v[i] = v[i - n];
+      return v;
+    };
+    content = four(content);
+    noise = four(noise);
+    const std::vector<float> f4 = four(f0), v4 = four(vuv), e4 = four(e), h4 = four(hf), b4 = four(bb);
+    o.frames *= 4;
+    o.speaker = 3;
+    Hsvc wide(model, o, pool);
+    in.content = content.data();
+    in.noise = noise.data();
+    in.f0 = f4.data();
+    in.vuv = v4.data();
+    in.energy = e4.data();
+    in.hf = h4.data();
+    in.broadband = bb.empty() ? nullptr : b4.data();
+    out.assign(size_t(wide.out_samples()), 0.f);
+    wide.infer(in, out.data());
+    const int cuts[][2] = {{1, 0}, {17, 3}, {140, 0}, {210, 6}, {233, 0}, {245, 9}};
     for (const auto& k : cuts) {
       o.skip_head = k[0];
       o.skip_tail = k[1];
-      o.speaker = 3;
       Hsvc part(model, o, pool);
       std::vector<float> ct = content, nz = noise, y(size_t(part.out_samples()));
       std::fill(ct.begin(), ct.begin() + part.first_frame() * 768, std::numeric_limits<float>::quiet_NaN());
@@ -153,7 +176,7 @@ void check_generator(const std::string& dir, const pth::Checkpoint& cases, const
       p.content = ct.data();
       p.noise = nz.data();
       p.anchor = k[0] * part.hop_in;
-      p.turns = full.turns_at(p.anchor);
+      p.turns = wide.turns_at(p.anchor);
       part.infer(p, y.data());
       char label[96];
       std::snprintf(label, sizeof label, "frames %d .. %d (reads from %d), dB", k[0], o.frames - k[1], part.first_frame());

@@ -90,10 +90,12 @@ pub fn check_vocoder(wanted: Option<&str>, actual: rvcn::Vocoder) -> ServerCoreR
     match wanted {
         None => Ok(()),
         Some(w) if w == actual.name() => Ok(()),
-        Some(w) if matches!(w, "HiFi-GAN" | "RefineGAN" | "HSVC") => Err(ServerCoreError::invalid(format!(
-            "the weights of this model are for {} and cannot be used as {w}",
-            actual.name()
-        ))),
+        Some(w) if matches!(w, "HiFi-GAN" | "RefineGAN" | "HSVC") => {
+            Err(ServerCoreError::invalid(format!(
+                "the weights of this model are for {} and cannot be used as {w}",
+                actual.name()
+            )))
+        }
         Some(w) => Err(ServerCoreError::invalid(format!(
             "unknown vocoder '{w}' (HiFi-GAN, RefineGAN, HSVC)"
         ))),
