@@ -27,7 +27,7 @@ class HsvcDml {
   // hubert: null with `external`, which then gives the features.  rmvpe: null with AstraF0.
   HsvcDml(Device& dev, const std::string& synth_path, const std::string& rmvpe_path, const PipelineOptions& o, std::shared_ptr<const HubertPart> hubert,
           ExternalFeatures* external, std::shared_ptr<const RmvpePart> rmvpe, int f0_len, ThreadPool& pool)
-      : opt(o), dv_(dev), pool_(&pool), ext_(external) {
+      : opt(o), dv_(dev), ext_(external) {
     T = o.window_samples / 160;
     if (o.window_samples < 1600 || o.block_samples < 160 || o.block_samples > o.window_samples || o.skip_head < 0 || o.skip_head >= T)
       throw std::runtime_error("pipeline: invalid window / block / skip_head");
@@ -139,7 +139,6 @@ class HsvcDml {
   }
 
   Device& dv_;
-  ThreadPool* pool_;
   ExternalFeatures* ext_;
   std::unique_ptr<HsvcVoice> voice_;
   std::unique_ptr<AstraTrack> track_;

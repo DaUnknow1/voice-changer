@@ -34,7 +34,9 @@ export const KNOWN_VOCODERS = ["HiFi-GAN", "RefineGAN", "HSVC"];
 /** 登録できない理由 (登録できそうなら null)。サーバの検査と同じ条件。 */
 export function pthProblem(info: PthInfo): string | null {
   if (info.vocoder === "HSVC") {
-    if (info.embedder !== null && !KNOWN_EMBEDDERS.includes(info.embedder)) return `embedder: ${info.embedder}`;
+    if (info.embedder !== null && !KNOWN_EMBEDDERS.includes(info.embedder)) {
+      return `embedder: ${info.embedder}`;
+    }
     const ok = info.sampleRate === null || (info.sampleRate >= 16000 && info.sampleRate <= 48000);
     return ok ? null : `${info.sampleRate} Hz`;
   }

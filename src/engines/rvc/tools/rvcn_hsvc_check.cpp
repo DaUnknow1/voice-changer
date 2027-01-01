@@ -29,6 +29,14 @@ void check(const char* what, double value, double limit, bool at_least) {
   std::printf("  %-44s %12.6g   (%s %g)%s\n", what, value, at_least ? ">=" : "<=", limit, ok ? "" : "   FAILED");
 }
 
+// normal numbers (NormalRng writes whole blocks of 8)
+void fill_normal(NormalRng& rng, std::vector<float>& v) {
+  const size_t n = v.size();
+  v.resize((n + 7) / 8 * 8);
+  rng.fill(v.data(), v.size());
+  v.resize(n);
+}
+
 double snr_db(const float* ref, const float* x, size_t n) {
   double s = 0, e = 0;
   for (size_t i = 0; i < n; ++i) {
@@ -57,7 +65,7 @@ void check_fft() {
     fft.build(n);
     const size_t N = size_t(n);
     std::vector<float> x(2 * N), work(fft.work_floats());
-    rng.fill(x.data(), x.size());
+    fill_normal(rng, x);
     std::vector<float> re(x.begin(), x.begin() + n), im(x.begin() + n, x.end());
     fft.run(re.data(), im.data(), work.data());
     std::vector<double> c(N), s(N);
@@ -244,8 +252,8 @@ int time_model(const std::string& path, int threads, int frames, int head, int t
   rng.seed(1);
   std::vector<float> content(size_t(frames) * 768), noise(size_t(g.samples)), f0(size_t(frames), 150.f), vuv(size_t(frames), 0.9f), e(size_t(frames), -20.f),
       h(size_t(frames), -40.f), out(size_t(g.out_samples()));
-  rng.fill(content.data(), content.size());
-  rng.fill(noise.data(), noise.size());
+  fill_normal(rng, content);
+  fill_normal(rng, noise);
   Hsvc::Input in;
   in.content = content.data();
   in.f0 = f0.data();

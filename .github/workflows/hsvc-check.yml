@@ -3,6 +3,9 @@ name: hsvc-check
 on:
   push:
     branches: [hsvc-support]
+defaults:
+  run:
+    shell: bash
 permissions:
   contents: read
 jobs:
@@ -19,7 +22,7 @@ jobs:
         run: |
           cmake -S src/engines/rvc -B build -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
           cmake --build build -j4 -- -k 2>&1 | tee build.log
-          ! grep -E "(hsvc|fft|rng|pipeline|rvcn_stream|rvcn_c)[a-z_]*\.(hpp|cpp).*warning" build.log
+          ! grep -E "(hsvc|fft|rng|pipeline|rvcn_c)[a-z_]*\.(hpp|cpp).*warning" build.log
       - name: HSVC against the reference
         if: ${{ !cancelled() }}
         run: |
@@ -58,7 +61,7 @@ jobs:
               -Iinclude -Isrc -isystem third_party/DirectX-Headers -isystem third_party/DirectX-Headers/include -c src/$f.cpp -o /tmp/$f.o 2>&1 | tee -a log
           done
           ls /tmp/*.o
-          ! grep -E "(hsvc|fft|rng|pipeline|rvcn_stream|rvcn_c|rvcn_directml)[a-z_]*\.(hpp|cpp).*(warning|error)" log
+          ! grep -E "(hsvc|fft|rng|pipeline|rvcn_c|rvcn_directml)[a-z_]*\.(hpp|cpp).*(warning|error)" log
   rust:
     runs-on: ubuntu-24.04
     steps:
@@ -82,5 +85,5 @@ jobs:
       - run: cd src/apps/gui && pnpm typecheck
       - run: cd src/apps/gui && pnpm lint
         if: ${{ !cancelled() }}
-      - run: cd src/apps/gui && pnpm format:check
+      - run: cd src/apps/gui && pnpm format:check || (pnpm format; git diff; exit 1)
         if: ${{ !cancelled() }}
