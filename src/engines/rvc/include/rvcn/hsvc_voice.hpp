@@ -271,6 +271,7 @@ class HsvcVoice {
     gen_->set_speaker(sid);
     opt.speaker = sid;
   }
+  void reseed() { rng_.seed(opt.seed); }  // restart the noise sequence (after warm-up calls)
   void reset() {
     resume();
     hist_n_ = hist_at_ = quiet_ = 0;

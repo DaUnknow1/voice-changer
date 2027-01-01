@@ -373,6 +373,7 @@ int create_hsvc(const rvcn_backend_params* p, const std::string* openvino_dir, r
     std::vector<float> win(size_t(po.window_samples), 0.f), tmp(size_t(r.voice().out_samples));
     for (int i = 0; i < 2; ++i) r.process_window(win.data(), tmp.data());
     r.reset();
+    r.voice().reseed();
   }
   out->sample_rate = r.voice().sr;
   out->out_samples = r.voice().out_samples;

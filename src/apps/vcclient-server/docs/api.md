@@ -192,7 +192,7 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `precision` | "default" | "default" / "fp32" / "fp16" | rebuild |
 | `f0_estimator` | "astraf0" | "astraf0" / "rmvpe" (音高の推定に使うモデル。下の「共用モデル」) | rebuild |
 | `f0_mode` | "rolling" | "rolling" / "full" | rebuild |
-| `threads` | 4 | 1〜64 (CPU バックエンド。GPU バックエンドでは Metal の音高の推定だけが使う) | rebuild |
+| `threads` | 4 | 1〜64 (CPU バックエンド。GPU バックエンドでは、Metal の音高の推定と、DirectML で動かす HSVC のモデルの声の生成が使う) | rebuild |
 | `cpu_affinity` | [] | スレッドを固定する論理 CPU の並び (空: 固定しない) | rebuild |
 | `gpu_device` | null | GPU の番号 (`info.backends[].devices` の `index`。null: 自動 = 先頭の GPU)。下記 | rebuild |
 | `gpu_device_name` | null | 選んだ GPU の名前 (同じく `name`。255 バイトまで。null: 番号のまま使う)。下記 | rebuild |
