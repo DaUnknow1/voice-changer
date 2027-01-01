@@ -73,6 +73,10 @@ target_link_libraries(rvcn_index PRIVATE rvcn)
 add_executable(rvcn_astraf0 tools/rvcn_astraf0.cpp)
 target_link_libraries(rvcn_astraf0 PRIVATE rvcn)
 
+# HSVC generator and its controls against the reference implementation (files of tools/make_hsvc_fixture.py)
+add_executable(rvcn_hsvc_check tools/rvcn_hsvc_check.cpp)
+target_link_libraries(rvcn_hsvc_check PRIVATE rvcn)
+
 # The frames protect acts on: synthetic pitch track and index, no model needed
 add_executable(rvcn_voicing tools/rvcn_voicing.cpp)
 target_link_libraries(rvcn_voicing PRIVATE rvcn)

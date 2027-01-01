@@ -27,16 +27,22 @@
 // streaming use; reset() starts over).  A HuBERT frame then belongs to a fixed 20 ms slot of the stream:
 //   phone[t] = frame of the slot that holds t; the newest slots, whose frame is not complete yet, take the last one.
 //
+// HSVC voice models (hsvc.hpp, hsvc_voice.hpp; recognised by their contents): the same HuBERT and F0 stages, then the
+// HSVC generator instead of the synthesizer.  It takes the raw F0 estimate with its confidence, and the level curves of the
+// window.  The windows have to follow each other.  Not with the causal HuBERT, which has no SpIn v2 weights.
+//
 // Everything is allocated at construction; process_*() performs no dynamic allocation.
 #pragma once
 #include <fstream>
 #include <memory>
 #include "astraf0.hpp"
 #include "causal_hubert.hpp"
+#include "hsvc_voice.hpp"
 #include "hubert.hpp"
 #include "index.hpp"
 #include "model.hpp"
 #include "rmvpe.hpp"
+#include "rng.hpp"
 
 namespace rvcn {
 
@@ -53,46 +59,6 @@ struct PipelineOptions {
   bool half_hubert = true, half_rmvpe = true, half_synth = false;  // fp16 weight storage per stage
   bool causal_hubert = false;  // hubert_path is a causal HuBERT file (see the head of this file)
   uint64_t seed = 0x243F6A8885A308D3ull;
-};
-
-// xoshiro256++ and Box-Muller standard-normal generator (no allocation)
-struct NormalRng {
-  uint64_t s_[4];
-  static uint64_t rotl(uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
-  void seed(uint64_t seed) {
-    for (auto& v : s_) {  // splitmix64
-      seed += 0x9E3779B97F4A7C15ull;
-      uint64_t z = seed;
-      z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-      z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-      v = z ^ (z >> 31);
-    }
-  }
-  uint64_t next() {
-    const uint64_t r = rotl(s_[0] + s_[3], 23) + s_[0];
-    const uint64_t t = s_[1] << 17;
-    s_[2] ^= s_[0];
-    s_[3] ^= s_[1];
-    s_[1] ^= s_[2];
-    s_[0] ^= s_[3];
-    s_[2] ^= t;
-    s_[3] = rotl(s_[3], 45);
-    return r;
-  }
-  void fill(float* p, size_t n) {  // n rounded up to 8 (buffers have slack)
-    alignas(32) float u1[8], u2[8], r[8];
-    for (size_t i = 0; i < n; i += 8) {
-      for (int k = 0; k < 4; ++k) {
-        const uint64_t a = next();
-        u1[k] = (float(uint32_t(a >> 40)) + 1.0f) * (1.0f / 16777216.0f);   // (0, 1]
-        u2[k] = float(uint32_t(a) >> 8) * (1.0f / 16777216.0f);             // [0, 1)
-        r[k] = r[k + 4] = std::sqrt(-2.0f * std::log(u1[k]));
-        u2[k + 4] = u2[k] + 0.25f;  // sin(x + pi/2) = cos(x)
-      }
-      const __m256 ang = _mm256_mul_ps(_mm256_load_ps(u2), _mm256_set1_ps(6.283185307179586f));
-      _mm256_storeu_ps(p + i, _mm256_mul_ps(_mm256_load_ps(r), simd::sin(ang)));
-    }
-  }
 };
 
 // AstraF0 as the pipelines use it (this one, and those of dml/pipeline_dml.hpp for the GPU backends, where it runs on the
@@ -128,11 +94,12 @@ class AstraTrack {
     if (n < samples) std::memmove(wave_.data(), wave_.data() + block_, sizeof(float) * size_t(samples - block_));
     std::memcpy(wave_.data() + (samples - n), window + (window_ - n), sizeof(float) * size_t(n));
   }
-  // f0: `frames` values in Hz, 0 = unvoiced
-  void infer(const float* window, double* f0) {
+  // f0: `frames` values in Hz, 0 = unvoiced.  conf (or null): the highest probability of each of these frames
+  void infer(const float* window, double* f0, float* conf = nullptr) {
     feed(window);
     net_->infer(wave_.data(), all_.data());
     std::memcpy(f0, all_.data() + (all_.size() - size_t(frames)), sizeof(double) * size_t(frames));
+    for (int t = 0; conf && t < frames; ++t) conf[t] = net_->confidence(net_->frames - frames + t);
   }
   void reset() { std::fill(wave_.begin(), wave_.end(), 0.f); }
   size_t arena_bytes() const { return net_->arena_bytes(); }
@@ -153,6 +120,7 @@ class Pipeline {
   int sr = 0, out_samples = 0;
   bool astra = false;         // F0 by AstraF0 instead of RMVPE
   bool has_f0 = true;         // false: model without F0, no RMVPE (f0_samples = f0_frames = 0, ms_f0 = 0)
+  int n_speakers = 0;
   int samples_per_frame = 0;  // output samples per 10 ms frame (= sr / 100)
   double ms_hubert = 0, ms_f0 = 0, ms_synth = 0;  // last call
   double ms_index = 0;                            // last call: index search + mix (not part of the three above)
@@ -192,20 +160,27 @@ class Pipeline {
     load_ms[0] = t1 - t0;
     {
       pth::Checkpoint ck(synth_path);
-      SynthOptions so;
-      so.frames = T;
-      so.skip_head = o.skip_head;
-      so.skip_tail = o.skip_tail;
-      so.speaker = o.speaker;
-      so.half_enc = so.half_flow = so.half_dec = o.half_synth;
-      synth_ = std::make_unique<Synth>(ck, so, pool);
+      if (Hsvc::matches(ck)) {
+        if (o.causal_hubert) throw std::runtime_error("HSVC models cannot be used with the causal HuBERT (lite mode 2)");
+        voice_ = std::make_unique<HsvcVoice>(ck, hsvc_options(o), pool);
+        feats_.resize(size_t(hubert_frames) * 768);
+      } else {
+        SynthOptions so;
+        so.frames = T;
+        so.skip_head = o.skip_head;
+        so.skip_tail = o.skip_tail;
+        so.speaker = o.speaker;
+        so.half_enc = so.half_flow = so.half_dec = o.half_synth;
+        synth_ = std::make_unique<Synth>(ck, so, pool);
+      }
     }
     double t2 = now_ms();
     load_ms[2] = t2 - t1;
-    sr = synth_->sr;
-    has_f0 = synth_->has_f0;
-    samples_per_frame = synth_->upp;
-    out_samples = synth_->out_samples();
+    sr = voice_ ? voice_->sr : synth_->sr;
+    has_f0 = voice_ || synth_->has_f0;
+    n_speakers = voice_ ? voice_->n_speakers : synth_->n_speakers;
+    samples_per_frame = voice_ ? voice_->samples_per_frame : synth_->upp;
+    out_samples = voice_ ? voice_->out_samples : synth_->out_samples();
     if (has_f0) {
       if (rmvpe_path.empty()) throw std::runtime_error("this model uses F0: an AstraF0 or RMVPE model (astraf0.pt / rmvpe.pt) is required");
       astra = AstraTrack::is_file(rmvpe_path);
@@ -243,8 +218,11 @@ class Pipeline {
     cache_pitchf_ = ar_.floats(kCache);
     pitch_ = static_cast<int32_t*>(ar_.raw(sizeof(int32_t) * size_t(f0_frames + T)));
     pitchf_ = ar_.floats(size_t(f0_frames + T));
-    rnd_ = ar_.floats(size_t(synth_->rnd_frames()) * size_t(synth_->inter) + 8);
-    noise_ = ar_.floats(synth_->self_noise() ? 8 : size_t(synth_->noise_samples()) + 8);
+    conf_ = ar_.floats(size_t(f0_frames));
+    if (synth_) {
+      rnd_ = ar_.floats(size_t(synth_->rnd_frames()) * size_t(synth_->inter) + 8);
+      noise_ = ar_.floats(synth_->self_noise() ? 8 : size_t(synth_->noise_samples()) + 8);
+    }
     std::memset(pitch_, 0, sizeof(int32_t) * size_t(f0_frames + T));
     std::memset(pitchf_, 0, sizeof(float) * size_t(f0_frames + T));
     last_pitch_ = pitch_;  // models without F0 keep these all-zero buffers (verification dumps)
@@ -257,25 +235,43 @@ class Pipeline {
   // Attaches (or with null: removes) a feature index.  Not to be called while process_*() runs.
   void set_index(std::shared_ptr<FeatureIndex> ix) {
     mixer.index = std::move(ix);
-    mixer.prepare(T, hubert_frames, opt.skip_head, causal_ ? 1 : 0);
+    if (voice_) voice_->prepare_index(mixer, hubert_frames);
+    else mixer.prepare(T, hubert_frames, opt.skip_head, causal_ ? 1 : 0);
   }
   const float* phone() const { return phone_; }  // [T][768] of the last call (after the index mix)
-  Synth& synth() { return *synth_; }
+  Synth& synth() { return *synth_; }  // not with an HSVC model
+  HsvcVoice* hsvc() { return voice_.get(); }  // null: not an HSVC model
   Hubert& hubert() { return *hubert_; }  // not with causal_hubert
   Rmvpe& rmvpe() { return *rmvpe_; }  // only when has_f0 and not astra
   size_t arena_bytes() const {
     return ar_.bytes() + (hubert_ ? hubert_->arena_bytes() : causal_->arena_bytes()) + (rmvpe_ ? rmvpe_->arena_bytes() : 0) +
            (astra_ ? astra_->arena_bytes() : 0) +
-           synth_->arena_bytes();
+           (voice_ ? voice_->arena_bytes() : synth_->arena_bytes());
   }
-  size_t rnd_floats() const { return size_t(synth_->rnd_frames()) * size_t(synth_->inter); }
-  size_t noise_floats() const { return size_t(synth_->noise_samples()); }
+  size_t rnd_floats() const { return synth_ ? size_t(synth_->rnd_frames()) * size_t(synth_->inter) : 0; }
+  size_t noise_floats() const { return synth_ ? size_t(synth_->noise_samples()) : 0; }
   const int32_t* last_pitch() const { return last_pitch_; }
   const float* last_pitchf() const { return last_pitchf_; }
   const double* last_f0_raw() const { return f0_; }
 
   void set_pitch(double semitones) { opt.pitch = semitones; }
-  void set_speaker(int sid) { synth_->set_speaker(sid); opt.speaker = sid; }
+  void set_speaker(int sid) {
+    if (voice_) voice_->set_speaker(sid);
+    else synth_->set_speaker(sid);
+    opt.speaker = sid;
+  }
+  static HsvcVoiceOptions hsvc_options(const PipelineOptions& o) {
+    HsvcVoiceOptions v;
+    v.window_samples = o.window_samples;
+    v.block_samples = o.block_samples;
+    v.skip_head = o.skip_head;
+    v.skip_tail = o.skip_tail;
+    v.rolling = o.f0_mode == F0Mode::Rolling;
+    v.speaker = o.speaker;
+    v.pitch = o.pitch;
+    v.seed = o.seed;
+    return v;
+  }
   // Clears the streaming window, the F0 caches and the history of the causal HuBERT.
   void reset() {
     if (causal_) causal_->reset();
@@ -283,6 +279,7 @@ class Pipeline {
     if (astra_) astra_->reset();
     std::memset(cache_pitch_, 0, sizeof(int32_t) * kCache);
     std::memset(cache_pitchf_, 0, sizeof(float) * kCache);
+    if (voice_) voice_->reset();
     mixer.reset_voicing();
   }
 
@@ -300,6 +297,7 @@ class Pipeline {
   void resume() {
     std::memset(cache_pitch_, 0, sizeof(int32_t) * kCache);
     std::memset(cache_pitchf_, 0, sizeof(float) * kCache);
+    if (voice_) voice_->resume();
     mixer.reset_voicing();
   }
 
@@ -346,6 +344,7 @@ class Pipeline {
   // rnd / noise: optional externally supplied standard-normal noise (verification);
   // sizes rnd_floats() and noise_floats().
   void process_window(const float* window, float* out, const float* rnd = nullptr, const float* noise = nullptr) {
+    if (voice_) return process_hsvc(window, out);
     double t0 = now_ms();
     int shift = 0, frames = hubert_frames;  // phone[t] = frame min((t + shift) / 2, frames - 1) of the window
     if (causal_) {
@@ -414,6 +413,35 @@ class Pipeline {
   }
 
  private:
+  void process_hsvc(const float* window, float* out) {
+    const double t0 = now_ms();
+    hubert_->infer(window);
+    const double t1 = now_ms();
+    if (astra) {
+      astra_->infer(window, f0_, conf_);
+      for (int t = 0; t < f0_frames; ++t) conf_[t] = HsvcVoice::astra_confidence(conf_[t]);
+    } else {
+      rmvpe_->infer(window + (opt.window_samples - f0_samples), f0_);
+      for (int t = 0; t < f0_frames; ++t) conf_[t] = *std::max_element(rmvpe_->salience(t), rmvpe_->salience(t) + Rmvpe::kBins);
+    }
+    if (mixer.index) mixer.set_voicing(f0_, f0_frames, opt.f0_mode == F0Mode::Rolling ? opt.block_samples / 160 : 0, f0_new_);
+    voice_->set_pitch(f0_, conf_, f0_frames, f0_new_);
+    const double t2 = now_ms();
+    const float* feats = hubert_->output();
+    ms_index = 0;
+    if (mixer.active()) {
+      std::memcpy(feats_.data(), feats, sizeof(float) * feats_.size());
+      voice_->mix_index(mixer, feats_.data(), hubert_frames);
+      feats = feats_.data();
+      ms_index = now_ms() - t2;
+    }
+    voice_->opt.pitch = opt.pitch;
+    voice_->infer(window, feats, hubert_frames, out);
+    ms_hubert = t1 - t0;
+    ms_f0 = t2 - t1;
+    ms_synth = now_ms() - t2 - ms_index;
+  }
+
   // the first window in full (the zeros before the stream included), then only what is new
   void feed_causal(const float* window) {
     const int W = opt.window_samples, B = opt.block_samples;
@@ -433,6 +461,9 @@ class Pipeline {
   std::unique_ptr<AstraTrack> astra_;  // instead of rmvpe_
   int f0_new_ = 0;  // rolling: frames of the cache a new estimate overwrites
   std::unique_ptr<Synth> synth_;
+  std::unique_ptr<HsvcVoice> voice_;  // instead of synth_
+  std::vector<float> feats_;          // HSVC with an index: the mixed HuBERT frames
+  float* conf_ = nullptr;             // HSVC: confidence of f0_
   float *win_ = nullptr, *phone_ = nullptr, *cache_pitchf_ = nullptr, *pitchf_ = nullptr, *rnd_ = nullptr,
         *noise_ = nullptr;
   double* f0_ = nullptr;

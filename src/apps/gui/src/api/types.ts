@@ -95,7 +95,7 @@ export interface Model {
   n_speakers: number;
   /** 学習に使われた特徴抽出モデル ("contentvec" など。古いサーバには無い)。 */
   embedder?: string | null;
-  /** デコーダの種類 ("HiFi-GAN" / "RefineGAN"。古いサーバには無い)。 */
+  /** デコーダの種類 ("HiFi-GAN" / "RefineGAN" / "HSVC"。古いサーバには無い)。 */
   vocoder?: string | null;
   file_bytes: number;
   created_unix: number;

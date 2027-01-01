@@ -34,7 +34,7 @@ v3 は作り直した版です。v2 までの設定、データ、API との互�
 | ピッチ推定 | AstraF0 (既定)、RMVPE |
 | index | faiss の IVF Flat (RVC が出力する `.index`) |
 
-Applio で学習したモデルのうち、特徴抽出に中国語・日本語・韓国語の HuBERT、SPIN、SPIN v2 を選んだものも使えます (必要なファイル約 360 MB は、そのモデルを選んだときに取得します)。Applio の RefineGAN のモデル (24 kHz / 32 kHz) も使えます。
+Applio で学習したモデルのうち、特徴抽出に中国語・日本語・韓国語の HuBERT、SPIN、SPIN v2 を選んだものも使えます (必要なファイル約 360 MB は、そのモデルを選んだときに取得します)。Applio の RefineGAN のモデル (24 kHz / 32 kHz) も使えます。HSVC V5 のモデル (SPIN v2、16 ～ 48 kHz) は CPU と DirectML で使えます (声の生成は CPU で計算します)。
 
 ### 実行環境とバックエンド
 

@@ -278,7 +278,7 @@ pub struct rvcn_model_info {
     pub n_speakers: i32,
     /// RVCN_EMBEDDER_* (0: ContentVec、1〜5: Applio で選べるもの、-1: 不明)。
     pub embedder: i32,
-    /// RVCN_VOCODER_* (0: HiFi-GAN、1: RefineGAN)。
+    /// RVCN_VOCODER_* (0: HiFi-GAN、1: RefineGAN、2: HSVC)。
     pub vocoder: i32,
 }
 

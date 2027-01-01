@@ -679,6 +679,8 @@ pub enum Vocoder {
     HifiGan,
     /// Applio の RefineGAN。
     RefineGan,
+    /// HSVC (V5) の生成器。CPU と DirectML のバックエンドだけで動く (DirectML でも生成器は CPU で計算する)。
+    Hsvc,
 }
 
 impl Vocoder {
@@ -687,6 +689,7 @@ impl Vocoder {
         match self {
             Vocoder::HifiGan => "HiFi-GAN",
             Vocoder::RefineGan => "RefineGAN",
+            Vocoder::Hsvc => "HSVC",
         }
     }
 }
@@ -715,10 +718,10 @@ pub fn probe_model(synth: &Path) -> Result<ModelInfo> {
         embedder: usize::try_from(info.embedder)
             .ok()
             .and_then(|i| Embedder::ALL.get(i).copied()),
-        vocoder: if info.vocoder == 1 {
-            Vocoder::RefineGan
-        } else {
-            Vocoder::HifiGan
+        vocoder: match info.vocoder {
+            1 => Vocoder::RefineGan,
+            2 => Vocoder::Hsvc,
+            _ => Vocoder::HifiGan,
         },
     })
 }

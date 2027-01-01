@@ -22,6 +22,9 @@
 // graph with the rest, which is recorded once as above.  The index search happens on the CPU before the upload, so it
 // needs no graphs of its own, except with RMVPE, whose F0 comes from the GPU: two graphs then (RMVPE + F0 | synthesizer).
 // The compiled HuBERT is kept for the next stream like the parts above.
+//
+// HSVC voice models (include/rvcn/dml/hsvc_dml.hpp): HuBERT and RMVPE as two graphs made from the same kept parts (or HuBERT
+// on the NPU), the generator on the CPU with the threads of rvcn_backend_params.
 // Clean-room.
 #include <algorithm>
 #include <cmath>
@@ -33,6 +36,7 @@
 #include <mutex>
 #include "rvcn/backend_iface.h"
 #include "rvcn/dml/dml_single.hpp"
+#include "rvcn/dml/hsvc_dml.hpp"
 #include "rvcn/file_id.hpp"
 #include "rvcn/hubert.hpp"
 #include "rvcn/ov/hubert_ov.hpp"
@@ -244,6 +248,158 @@ void d_destroy(void* self) {
   }
 }
 
+// ---------------------------------------------------------------- HSVC voice models
+struct HsvcBackend {
+  std::unique_ptr<ThreadPool> pool;
+  std::shared_ptr<NpuFeatures> npu;
+  std::unique_ptr<dml::Device> dev;
+  std::unique_ptr<dml::HsvcDml> run;
+  ~HsvcBackend() {
+    run.reset();  // users before what they refer to
+    dev.reset();
+  }
+};
+
+int h_process(void* self, const float* window, float* out, double* times, char* err, size_t errn) {
+  dml::HsvcDml& r = *static_cast<HsvcBackend*>(self)->run;
+  return guarded(RVCN_ERR_RUNTIME, err, errn, [&] {
+    r.process_window(window, out);
+    times[0] = r.ms_features;  // the F0 is estimated at the same time
+    times[1] = 0;
+    times[2] = r.ms_synth;
+    times[3] = r.ms_index;
+    return int(RVCN_OK);
+  });
+}
+int h_reset(void* self, char*, size_t) {
+  static_cast<HsvcBackend*>(self)->run->reset();
+  return RVCN_OK;
+}
+int h_resume(void* self, char*, size_t) {
+  static_cast<HsvcBackend*>(self)->run->resume();
+  return RVCN_OK;
+}
+int h_skip(void* self, const float* window, double* times, char*, size_t) {
+  static_cast<HsvcBackend*>(self)->run->skip(window);
+  times[0] = times[1] = times[2] = times[3] = 0;
+  return RVCN_OK;
+}
+int h_set_pitch(void* self, float st) {
+  static_cast<HsvcBackend*>(self)->run->opt.pitch = st;
+  return RVCN_OK;
+}
+int h_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
+  return guarded(RVCN_ERR_ARG, err, errn, [&] {
+    static_cast<HsvcBackend*>(self)->run->voice().set_speaker(sid);
+    return int(RVCN_OK);
+  });
+}
+int h_set_index(void* self, float ratio, float protect) {
+  IndexMixer& m = static_cast<HsvcBackend*>(self)->run->mixer;
+  m.ratio = ratio;
+  m.protect = protect;
+  return RVCN_OK;
+}
+void h_destroy(void* self) {
+  try {
+    delete static_cast<HsvcBackend*>(self);
+  } catch (...) {
+  }
+}
+
+// The kept part of this file and length, or a new one that is kept from now on.
+template <class Part, class Make>
+std::shared_ptr<const Part> kept_part(std::shared_ptr<const Part>& slot, std::string& slot_key, const std::string& key, Make&& make) {
+  {
+    std::lock_guard<std::mutex> lock(g_parts.m);
+    if (slot && slot_key == key) return slot;
+  }
+  std::shared_ptr<const Part> p = make();
+  std::lock_guard<std::mutex> lock(g_parts.m);
+  slot = p;
+  slot_key = key;
+  return p;
+}
+
+int create_hsvc(const rvcn_backend_params* p, const std::string* openvino_dir, rvcn_backend_instance* out) {
+  const double t0 = dml::qpc_ms();
+  dml::Tune::gemm_hubert = true;
+  auto b = std::make_unique<HsvcBackend>();
+  PipelineOptions po;
+  po.window_samples = p->window_samples;
+  po.block_samples = p->block_samples;
+  po.skip_head = p->skip_head_frames;
+  po.skip_tail = p->skip_tail_frames;
+  po.f0_mode = p->f0_mode == RVCN_F0_FULL ? F0Mode::Full : F0Mode::Rolling;
+  po.speaker = p->speaker;
+  po.pitch = p->pitch_semitones;
+  if (p->seed) po.seed = p->seed;
+  const std::vector<int> cpus(p->cpus, p->cpus + (p->cpus ? p->n_cpus : 0));
+  b->pool = p->spin_us < 0 ? std::make_unique<ThreadPool>(p->threads, cpus) : std::make_unique<ThreadPool>(p->threads, cpus, p->spin_us);
+  b->dev = std::make_unique<dml::Device>(std::string(), p->device < 0 ? 0 : p->device);
+  {  // what only the other form of HuBERT needs
+    std::lock_guard<std::mutex> lock(g_parts.m);
+    if (openvino_dir) g_parts.hubert.reset();
+    else g_npu.reset();
+  }
+  std::shared_ptr<const dml::HubertPart> hubert;
+  if (openvino_dir)
+    b->npu = npu_features(p, *openvino_dir);
+  else  // the keys are those of the other voice models
+    hubert = kept_part(g_parts.hubert, g_parts.hubert_key, file_fingerprint(p->hubert_path) + "|" + std::to_string(po.window_samples) + "|gemm",
+                       [&] { return dml::make_hubert_part(p->hubert_path, po.window_samples, true); });
+  int f0_samples = po.window_samples;
+  if (po.f0_mode != F0Mode::Full) f0_samples = std::min(f0_samples, 5120 * ((po.block_samples + 800 - 1) / 5120 + 1) - 160);
+  const std::string rmvpe_path = p->rmvpe_path ? p->rmvpe_path : "";
+  std::shared_ptr<const dml::RmvpePart> rmvpe;
+  if (!rmvpe_path.empty() && !AstraTrack::is_file(rmvpe_path))
+    rmvpe = kept_part(g_parts.rmvpe, g_parts.rmvpe_key, file_fingerprint(p->rmvpe_path) + "|" + std::to_string(f0_samples),
+                      [&] { return dml::make_rmvpe_part(rmvpe_path, f0_samples); });
+  b->run = std::make_unique<dml::HsvcDml>(*b->dev, p->synth_path, rmvpe_path, po, hubert, b->npu.get(), rmvpe, f0_samples, *b->pool);
+  dml::HsvcDml& r = *b->run;
+  if (p->index_path && *p->index_path) {
+    auto index = std::make_shared<FeatureIndex>(p->index_path);
+    out->index_loaded = 1;
+    out->index_vectors = int64_t(index->ntotal);
+    out->index_lists = int64_t(index->nlist);
+    out->index_bytes = int64_t(index->memory_bytes());
+    out->index_load_ms = index->load_ms;
+    r.set_index(std::move(index));
+    r.mixer.ratio = p->index_ratio;
+    r.mixer.protect = p->protect;
+    out->index_queries = r.mixer.queries();
+  }
+  {
+    std::vector<float> win(size_t(po.window_samples), 0.f), tmp(size_t(r.voice().out_samples));
+    for (int i = 0; i < 2; ++i) r.process_window(win.data(), tmp.data());
+    r.reset();
+  }
+  out->sample_rate = r.voice().sr;
+  out->out_samples = r.voice().out_samples;
+  out->frames = r.T;
+  out->has_f0 = 1;
+  out->n_speakers = r.voice().n_speakers;
+  out->samples_per_frame = r.voice().samples_per_frame;
+  out->speaker_needs_rebuild = 0;
+  out->build_ms = dml::qpc_ms() - t0;
+  char where[64] = "gpu fp32";
+  if (b->npu) std::snprintf(where, sizeof where, "%s (%.1f ms, match %.4f)", b->npu->net->device().c_str(), b->npu->ms, b->npu->similarity);
+  std::snprintf(out->description, sizeof out->description, "directml (%s) hubert=%s %s synth=hsvc fp32(cpu, threads=%d)%s", b->dev->adapter_name.c_str(), where,
+                r.astra ? "astraf0=fp32(cpu)" : "rmvpe=gpu fp32", p->threads, out->index_loaded ? " index=on" : "");
+  if (std::getenv("RVCN_BUILD_TRACE"))
+    std::fprintf(stderr, "[rvcn build] directml hsvc total %.0f ms | graphs %.0f ms\n", dml::qpc_ms() - t0, r.ms_compile);
+  out->process_window = h_process;
+  out->reset = h_reset;
+  out->resume = h_resume;
+  out->skip_window = h_skip;
+  out->set_pitch = h_set_pitch;
+  out->set_speaker = h_set_speaker;
+  out->set_index = h_set_index;
+  out->destroy = h_destroy;
+  out->self = b.release();
+  return RVCN_OK;
+}
+
 // openvino_dir: null = HuBERT on the GPU
 int create(const rvcn_backend_params* p, const std::string* openvino_dir, rvcn_backend_instance* out, char* err, size_t errn) {
   if (!p || !out || p->struct_size != sizeof(rvcn_backend_params)) {
@@ -251,6 +407,7 @@ int create(const rvcn_backend_params* p, const std::string* openvino_dir, rvcn_b
     return RVCN_ERR_ARG;
   }
   return guarded(RVCN_ERR_LOAD, err, errn, [&] {
+    if (Hsvc::matches(pth::Checkpoint(p->synth_path))) return create_hsvc(p, openvino_dir, out);
     const double t0 = dml::qpc_ms();
     dml::Tune::gemm_hubert = true;
     dml::Tune::gemm_synth = false;

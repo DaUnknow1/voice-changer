@@ -101,7 +101,7 @@ int rvcn_get_info(const rvcn_engine* e, rvcn_info* i) {
     i->frames = p.T;
     i->hubert_frames = p.hubert_frames;
     i->f0_samples = p.f0_samples;
-    i->n_speakers = e->pipe->synth().n_speakers;
+    i->n_speakers = e->pipe->n_speakers;
     i->arena_bytes = p.arena_bytes();
     i->load_ms_hubert = p.load_ms[0];
     i->load_ms_rmvpe = p.load_ms[1];

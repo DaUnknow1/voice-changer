@@ -67,7 +67,7 @@
 | 項目 | 型 | 単位 | 既定 | 範囲 | 反映 | 意味 |
 |---|---|---|---|---|---|---|
 | `backend` | int | — | CPU | `RVCN_BACKEND_CPU / TENSORRT / DIRECTML / METAL` | 作り直し | 実行するバックエンド |
-| `synth_path` | 文字列 | — | (必須) | RVC v2 の `.pth` | 作り直し | 声のモデル (F0 あり / なし、32 / 40 / 48 kHz。ファイルから読む)。Applio の RefineGAN のモデルは 24 / 32 kHz |
+| `synth_path` | 文字列 | — | (必須) | RVC v2 の `.pth` | 作り直し | 声のモデル (F0 あり / なし、32 / 40 / 48 kHz。ファイルから読む)。Applio の RefineGAN のモデルは 24 / 32 kHz。HSVC V5 のモデルは 16〜48 kHz (44.1 kHz を含む) で、CPU と DirectML のバックエンドだけ |
 | `hubert_path` | 文字列 | — | (必須) | HuBERT base の重み (fairseq `hubert_base.pt`、または transformers `pytorch_model.bin`) | 作り直し | 声のモデルが学習に使ったもの (`rvcn_probe_model` の `embedder`) |
 | `rmvpe_path` | 文字列 | — | NULL | `astraf0.pt` か `rmvpe.pt` | 作り直し | F0 の推定に使うモデル。どちらかはファイルの中身で見分ける。F0 ありのモデルでは必須。F0 なしなら NULL 可 |
 | `cache_dir` | 文字列 | — | NULL | | 作り直し | GPU バックエンドのコンパイル結果の置き場 (NULL: キャッシュしない) |
@@ -116,8 +116,8 @@
   右側の受容野」までしか計算しない (`SynthOptions::skip_tail`)。使う部分 (`chunk_sec` + 0.01 + `sola_sec`) の音は、省かずに全部計算した
   場合と**ビット一致**する (雑音の並びと消費の順も同じ。`rvcn_tail_check` で確かめられる)。HuBERT、RMVPE、TextEncoder、Flow は
   余白の分も計算する (右側の文脈として必要)。
-- **RefineGAN のモデル、GPU バックエンド (TensorRT / DirectML / Metal)**: つなぎ方は同じ (短いクロスフェード + 余白) だが、
-  計算は減らない (末尾まで計算して、余白を使わずに捨てる)。
+- **RefineGAN と HSVC のモデル、GPU バックエンド (TensorRT / DirectML / Metal)**: つなぎ方は同じ (短いクロスフェード + 余白) だが、
+  計算は減らない (末尾まで計算して、余白を使わずに捨てる)。HSVC のモデルでモード 2 を選ぶと、CPU バックエンドではエラーになる。
 - **モード 2**: 通常の HuBERT は推論窓 (`context_sec` + `chunk_sec` + 保留する末尾) を毎回すべて計算し、
   窓の中の位置や窓の右端までの距離によって同じ時刻の特徴が変わる。因果的 HuBERT は、ContentVec と同じ形のネットワークを
   過去だけを見るように制約して (自己注意は自分より前の 150 フレーム = 3 秒まで、位置の畳み込みは過去側のタップだけ)、

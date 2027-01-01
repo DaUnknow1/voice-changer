@@ -169,11 +169,12 @@ int cpu_create(const rvcn_backend_params* p, rvcn_backend_instance* out, char* e
     out->out_samples = q.out_samples;
     out->frames = q.T;
     out->has_f0 = q.has_f0 ? 1 : 0;
-    out->n_speakers = b->pipe->synth().n_speakers;
+    out->n_speakers = q.n_speakers;
     out->samples_per_frame = q.samples_per_frame;
     out->speaker_needs_rebuild = 0;
     std::snprintf(out->description, sizeof out->description, "cpu threads=%d arithmetic=fp32 weight-storage: hubert=%s %s=%s synth=%s%s%s",
-                  p->threads, o.half_hubert ? "fp16" : "fp32", q.astra ? "astraf0" : "rmvpe", !q.has_f0 ? "-" : o.half_rmvpe && !q.astra ? "fp16" : "fp32", o.half_synth ? "fp16" : "fp32",
+                  p->threads, o.half_hubert ? "fp16" : "fp32", q.astra ? "astraf0" : "rmvpe", !q.has_f0 ? "-" : o.half_rmvpe && !q.astra ? "fp16" : "fp32",
+                  b->pipe->hsvc() ? "hsvc(fp32)" : o.half_synth ? "fp16" : "fp32",
                   out->index_loaded ? " index=on" : "", o.causal_hubert ? " hubert=causal" : "");
     out->process_window = cpu_process;
     out->reset = cpu_reset;
@@ -743,12 +744,22 @@ int rvcn_probe_model(const char* synth_path, rvcn_model_info* info) {
   }
   return guard(RVCN_ERR_LOAD, [&] {
     rvcn::pth::Checkpoint ck(synth_path);
-    rvcn::Synth s(ck, rvcn::Synth::ProbeOnly{});
-    info->sample_rate = s.sr;
-    info->has_f0 = s.has_f0 ? 1 : 0;
-    info->n_speakers = s.n_speakers;
-    info->vocoder = s.refine ? RVCN_VOCODER_REFINEGAN : RVCN_VOCODER_HIFIGAN;
-    const std::string& e = s.embedder;
+    std::string e;
+    if (rvcn::Hsvc::matches(ck)) {
+      rvcn::Hsvc h(ck, rvcn::Hsvc::ProbeOnly{});
+      info->sample_rate = h.sr;
+      info->has_f0 = 1;
+      info->n_speakers = h.n_speakers;
+      info->vocoder = RVCN_VOCODER_HSVC;
+      e = h.embedder;
+    } else {
+      rvcn::Synth s(ck, rvcn::Synth::ProbeOnly{});
+      info->sample_rate = s.sr;
+      info->has_f0 = s.has_f0 ? 1 : 0;
+      info->n_speakers = s.n_speakers;
+      info->vocoder = s.refine ? RVCN_VOCODER_REFINEGAN : RVCN_VOCODER_HIFIGAN;
+      e = s.embedder;
+    }
     info->embedder = e.empty() || e == "contentvec" ? RVCN_EMBEDDER_CONTENTVEC
                      : e == "chinese-hubert-base"   ? RVCN_EMBEDDER_CHINESE_HUBERT_BASE
                      : e == "japanese-hubert-base"  ? RVCN_EMBEDDER_JAPANESE_HUBERT_BASE
@@ -882,10 +893,10 @@ int rvcn_stream_create(const rvcn_stream_config* c, rvcn_stream** out) {
         (b.out_samples != tail_frames * b.samples_per_frame && b.out_samples != (tail_frames - unused_frames) * b.samples_per_frame))
       throw std::runtime_error("rvcn_stream_create: internal error (backend output length does not match the geometry)");
     if (c->speaker_id < 0 || c->speaker_id >= b.n_speakers) throw std::runtime_error("rvcn_stream_create: speaker_id out of range for this model");
-    const int per_ms = b.sample_rate / 1000;
-    s->chunk = chunk_ms * per_ms;
-    s->xfade = join_ms * per_ms;
-    s->sola = sola_ms * per_ms;
+    const int per_10ms = b.samples_per_frame;  // 441 at 44.1 kHz: a millisecond is not a whole number of samples there
+    s->chunk = chunk_ms / 10 * per_10ms;
+    s->xfade = join_ms / 10 * per_10ms;
+    s->sola = sola_ms / 10 * per_10ms;
     s->win.assign(size_t(s->window), 0.f);
     s->model_out.assign(size_t(b.out_samples), 0.f);
     s->carry.assign(size_t(s->xfade), 0.f);

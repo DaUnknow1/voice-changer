@@ -7,14 +7,14 @@
 
 /** ファイルから読んだ、声のモデルの種類。 */
 export interface PthInfo {
-  /** "v1" / "v2"。 */
+  /** "v1" / "v2" (RVC)。HSVC のモデルでは HSVC の中の番号で、対応の判定には使わない。 */
   version: string | null;
   sampleRate: number | null;
   hasF0: boolean;
   nSpeakers: number | null;
   /** 学習に使われた特徴抽出モデル (.pth に記載が無ければ null = ContentVec)。 */
   embedder: string | null;
-  /** ボコーダ (.pth に記載が無ければ null = HiFi-GAN)。 */
+  /** ボコーダ (.pth に記載が無ければ null = HiFi-GAN。HSVC のモデルは "HSVC")。 */
   vocoder: string | null;
 }
 
@@ -28,11 +28,16 @@ export const KNOWN_EMBEDDERS = [
   "spin-v2",
 ];
 
-/** サーバが扱えるボコーダ (Applio の表記)。 */
-export const KNOWN_VOCODERS = ["HiFi-GAN", "RefineGAN"];
+/** サーバが扱えるボコーダ (RVC のモデルは Applio の表記)。 */
+export const KNOWN_VOCODERS = ["HiFi-GAN", "RefineGAN", "HSVC"];
 
 /** 登録できない理由 (登録できそうなら null)。サーバの検査と同じ条件。 */
 export function pthProblem(info: PthInfo): string | null {
+  if (info.vocoder === "HSVC") {
+    if (info.embedder !== null && !KNOWN_EMBEDDERS.includes(info.embedder)) return `embedder: ${info.embedder}`;
+    const ok = info.sampleRate === null || (info.sampleRate >= 16000 && info.sampleRate <= 48000);
+    return ok ? null : `${info.sampleRate} Hz`;
+  }
   if (info.version !== "v2") return `RVC ${info.version ?? "?"}`;
   if (info.vocoder !== null && !KNOWN_VOCODERS.includes(info.vocoder)) return `vocoder: ${info.vocoder}`;
   if (info.vocoder === "RefineGAN" && !info.hasF0) return "RefineGAN, F0 = 0";
@@ -382,7 +387,7 @@ function unpickle(data: Uint8Array): unknown {
   throw new Error("pickle too long");
 }
 
-/** 声のモデルのファイルから種類を読む。RVC のモデルとして読めなければ null。 */
+/** 声のモデルのファイルから種類を読む。RVC か HSVC のモデルとして読めなければ null。 */
 export async function inspectPth(file: Blob): Promise<PthInfo | null> {
   try {
     const pickle = await readPickle(file);
@@ -391,30 +396,43 @@ export async function inspectPth(file: Blob): Promise<PthInfo | null> {
     if (!(root instanceof Map)) return null;
     const config: unknown = root.get("config");
     const weight: unknown = root.get("weight");
-    if (!Array.isArray(config) || !(weight instanceof Map)) return null;
-    const text = (key: string) => {
-      const v: unknown = root.get(key);
+    if (!(weight instanceof Map)) return null;
+    const text = (key: string, from: Map<unknown, unknown> = root) => {
+      const v: unknown = from.get(key);
       return typeof v === "string" ? v : null;
     };
+    // 話者数: 話者の埋め込み表の行数 (テンソルは「復元の呼び出し」の印で、引数の 3 番目が形)
+    const rows = (key: string) => {
+      const t: unknown = weight.get(key);
+      const shape: unknown = t instanceof Call && Array.isArray(t.args) ? t.args[2] : null;
+      const n: unknown = Array.isArray(shape) ? shape[0] : null;
+      return typeof n === "number" ? n : null;
+    };
+    if (["hsvc", "harmonix"].includes(text("architecture") ?? "")) {
+      if (!(config instanceof Map)) return null; // HSVC の設定は辞書
+      const sr: unknown = config.get("sample_rate");
+      return {
+        version: text("version"),
+        sampleRate: typeof sr === "number" ? sr : null,
+        hasF0: true,
+        nSpeakers: rows("timbre_bank.global_emb.weight"),
+        embedder: text("embedder_model", config) ?? text("embedder_model") ?? "spin-v2",
+        vocoder: "HSVC",
+      };
+    }
+    if (!Array.isArray(config)) return null;
     // サンプリング周波数: config の最後 (Hz、または "48k" のような表記)。無ければ "sr"
     const rate = (v: unknown): number | null => {
       if (typeof v === "number") return v;
       const m = typeof v === "string" ? /^(\d+)k$/.exec(v) : null;
       return m ? Number(m[1]) * 1000 : null;
     };
-    // 話者数: 話者の埋め込み表の行数 (テンソルは「復元の呼び出し」の印で、引数の 3 番目が形)
-    const speakers = () => {
-      const t: unknown = weight.get("emb_g.weight");
-      const shape: unknown = t instanceof Call && Array.isArray(t.args) ? t.args[2] : null;
-      const n: unknown = Array.isArray(shape) ? shape[0] : null;
-      return typeof n === "number" ? n : null;
-    };
     const f0: unknown = root.has("f0") ? root.get("f0") : 1;
     return {
       version: text("version"),
       sampleRate: rate(config[config.length - 1]) ?? rate(root.get("sr")),
       hasF0: f0 === 1 || f0 === true,
-      nSpeakers: speakers(),
+      nSpeakers: rows("emb_g.weight"),
       embedder: text("embedder_model"),
       vocoder: text("vocoder"),
     };

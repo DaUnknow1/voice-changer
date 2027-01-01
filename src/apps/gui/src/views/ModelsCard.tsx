@@ -240,7 +240,7 @@ function UploadDialog(props: { onClose: () => void }) {
           </div>
           {info ? (
             <div className="row" style={{ flexWrap: "wrap" }}>
-              <span className="pill">RVC {info.version ?? "?"}</span>
+              <span className="pill">{info.vocoder === "HSVC" ? "HSVC V5" : `RVC ${info.version ?? "?"}`}</span>
               {info.sampleRate ? <span className="pill">{info.sampleRate / 1000}k</span> : null}
               <span className="pill">{info.hasF0 ? t("f0") : t("noF0")}</span>
               <span className="pill">{vocoder ?? info.vocoder ?? "HiFi-GAN"}</span>

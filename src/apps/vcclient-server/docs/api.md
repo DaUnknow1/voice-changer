@@ -107,7 +107,7 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `GET /api/v1/models/{id}/icon` | 画像そのもの (無ければ 404)。`Content-Type` は保存時に判定した種類、`X-Content-Type-Options: nosniff`、`ETag`、`Cache-Control: private, no-cache`。`If-None-Match` が合えば 304 |
 | `DELETE /api/v1/models/{id}/icon` | アイコンを消す (無ければ 404)。→ `{"model": Model}` |
 
-`Model` = `{"id", "name", "description", "sample_rate": 24000|32000|40000|48000, "has_f0": bool, "n_speakers": N, "embedder": "contentvec"|..., "vocoder": "HiFi-GAN"|"RefineGAN", "file_bytes", "created_unix",
+`Model` = `{"id", "name", "description", "sample_rate": 24000|32000|40000|44100|48000, "has_f0": bool, "n_speakers": N, "embedder": "contentvec"|..., "vocoder": "HiFi-GAN"|"RefineGAN"|"HSVC", "file_bytes", "created_unix",
 "has_index": bool, "index_bytes": N, "index_vectors": N, "index_lists": N, "index_memory_bytes": N, "index_rev": N, "has_icon": bool, "icon_type": "image/png"|"image/jpeg"|"image/webp"|null, "icon_rev": N,
 "settings": ModelSettings}`
 
@@ -115,6 +115,8 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
   知らないボコーダや特徴抽出モデルなど) は取り込み時に 400 で、何も残らない。
 - `vocoder` はデコーダの種類。ファイルの重みから決める (`.pth` の `vocoder` の記載は、知らない名前を断るためにだけ見る)。
   `"RefineGAN"` は Applio のデコーダ (24 kHz / 32 kHz。F0 ありのモデルだけ)。
+  `"HSVC"` は HSVC V5 のモデル (16〜48 kHz)。CPU と DirectML のバックエンドだけで動き、ほかのバックエンドではエンジンの作成がエラーになる。
+  DirectML では HuBERT (と RMVPE) を GPU または NPU で、生成器を CPU で計算する。
 - `PATCH /api/v1/models/{id}` の本文に `"embedder": "<種類>"` を入れると、特徴抽出モデルの種類を変える (選択中のモデルなら
   エンジンを作り直し、必要なら重みの取得を始める)。`"vocoder": "<種類>"` は重みと合う種類だけが通る (合わなければ 400)。
 - `embedder` は学習に使われた特徴抽出モデル (`.pth` の `embedder_model`。Applio が書く)。記載の無いモデルは `"contentvec"`。
@@ -256,7 +258,7 @@ GPU の一覧を出さないバックエンド (`directml` 以外) では、名�
 - `"original"`: 保留した部分をすべて音として使い、`crossfade_sec` の長さでクロスフェードする。
 - `"lite1"` (軽量化モード 1): クロスフェードを 10 ms で行い、`crossfade_sec` の残り (`crossfade_sec` − 10 ms) は右側の文脈としてだけ使う
   (音としては使わない)。保留する長さは変わらないので、**遅延は `"original"` と同じ**。CPU バックエンドでは、使わない音のためだけの
-  計算 (HiFi-GAN デコーダの一部) を省くので、変換が軽くなる (使う部分の音は、省かずに計算した場合と同じ)。RefineGAN のモデルと
+  計算 (HiFi-GAN デコーダの一部) を省くので、変換が軽くなる (使う部分の音は、省かずに計算した場合と同じ)。RefineGAN と HSVC のモデル、
   GPU バックエンドでは、つなぎ方は同じになるが計算は減らない。`crossfade_sec` が 0.01 のときは `"original"` と同じ動作。
 - `"lite2"` (軽量化モード 2): 軽量化モード 1 に加えて、HuBERT を因果的 HuBERT に置き換える。因果的 HuBERT の特徴は
   過去の音だけで決まるので、チャンクごとに新しい分だけを計算し、前のチャンクで計算した分は使い回す (HuBERT の計算が軽くなる)。遅延は変わらない。

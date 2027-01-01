@@ -107,7 +107,8 @@ AstraF0 と RMVPE は全体設定の `f0_estimator` (既定 `astraf0`) で選び
 起動時に自動で取得して SHA-256 を照合する (`--no-auto-download` で無効)。**このサーバが自分から外部へ通信するのは、この取得と、
 利用者が操作したときのサンプルモデルの取得、ContentVec 以外の特徴抽出モデルの取得 (下) だけ**。F0 なしのモデルだけなら AstraF0 も RMVPE も無くてよい。
 Applio で、ContentVec 以外の特徴抽出モデル (中国語・日本語・韓国語の HuBERT、SPIN、SPIN v2) を選んで学習したモデルは、
-そのモデルを選んだときに、対応する重み (約 360 MB) を `<data-dir>/shared/embedders/` へ取得して使う。
+そのモデルを選んだときに、対応する重み (約 360 MB) を `<data-dir>/shared/embedders/` へ取得して使う。HSVC のモデル (SPIN v2 で
+学習されている) も同じ。
 取得元、進み具合の見え方、手で置く場合は `docs/api.md` の「共用モデル (HuBERT / AstraF0 / RMVPE) の自動取得」。
 
 ### 軽量化モード 2 (因果的 HuBERT)

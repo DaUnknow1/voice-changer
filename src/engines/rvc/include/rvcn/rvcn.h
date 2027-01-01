@@ -225,7 +225,7 @@ typedef struct rvcn_stream_config {
 
 typedef struct rvcn_stream_info {
   int32_t backend;
-  int32_t model_sample_rate; /* rate of the voice model: 32000 / 40000 / 48000 (RefineGAN: also 24000) */
+  int32_t model_sample_rate; /* rate of the voice model: 32000 / 40000 / 48000 (RefineGAN: also 24000; HSVC: 16000 .. 48000) */
   int32_t in_sample_rate;    /* the rates in effect (never 0) */
   int32_t out_sample_rate;
   int32_t has_f0;
@@ -374,11 +374,13 @@ RVCN_API int rvcn_probe_index(const char* index_path, rvcn_index_info* info);
 #define RVCN_EMBEDDER_KOREAN_HUBERT_BASE 3
 #define RVCN_EMBEDDER_SPIN 4
 #define RVCN_EMBEDDER_SPIN_V2 5
-/* The decoder of a voice model: the official NSF-HiFiGAN, or Applio's RefineGAN. */
+/* The decoder of a voice model: the official NSF-HiFiGAN, Applio's RefineGAN, or the generator of HSVC V5 (cpu and directml
+ * backends; the others fail with a message when the stream is created). */
 #define RVCN_VOCODER_HIFIGAN 0
 #define RVCN_VOCODER_REFINEGAN 1
+#define RVCN_VOCODER_HSVC 2
 typedef struct rvcn_model_info {
-  int32_t sample_rate; /* 32000 / 40000 / 48000 (RefineGAN: also 24000) */
+  int32_t sample_rate; /* 32000 / 40000 / 48000 (RefineGAN: also 24000; HSVC: 16000 .. 48000, 44100 included) */
   int32_t has_f0;
   int32_t n_speakers;
   int32_t embedder; /* RVCN_EMBEDDER_* */

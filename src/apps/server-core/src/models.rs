@@ -40,7 +40,7 @@ pub struct ModelMeta {
     /// この項目ができる前に取り込んだモデルは None で、最初に読んだときに .pth から調べて書き込む。
     #[serde(default)]
     pub embedder: Option<String>,
-    /// デコーダの種類 (.pth の `vocoder`。"HiFi-GAN" / "RefineGAN"。記載が無いモデルは "HiFi-GAN")。
+    /// デコーダの種類 (.pth の `vocoder`。"HiFi-GAN" / "RefineGAN" / "HSVC"。記載が無いモデルは "HiFi-GAN")。
     /// 古い取り込みでは None で、embedder と同じく最初に読んだときに書き込む。
     #[serde(default)]
     pub vocoder: Option<String>,
@@ -90,12 +90,12 @@ pub fn check_vocoder(wanted: Option<&str>, actual: rvcn::Vocoder) -> ServerCoreR
     match wanted {
         None => Ok(()),
         Some(w) if w == actual.name() => Ok(()),
-        Some(w) if w == "HiFi-GAN" || w == "RefineGAN" => Err(ServerCoreError::invalid(format!(
+        Some(w) if matches!(w, "HiFi-GAN" | "RefineGAN" | "HSVC") => Err(ServerCoreError::invalid(format!(
             "the weights of this model are for {} and cannot be used as {w}",
             actual.name()
         ))),
         Some(w) => Err(ServerCoreError::invalid(format!(
-            "unknown vocoder '{w}' (HiFi-GAN, RefineGAN)"
+            "unknown vocoder '{w}' (HiFi-GAN, RefineGAN, HSVC)"
         ))),
     }
 }

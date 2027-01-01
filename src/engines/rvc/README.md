@@ -20,6 +20,7 @@ RVC v2 の声質変換を、PyTorch や ONNX Runtime を使わずに実行する
 | ファイル | 内容 |
 |---|---|
 | 声のモデル (`.pth`) | RVC **v2**。F0 あり / F0 なし、32 / 40 / 48 kHz (種類はファイルから読む)。v1 は読み込み時にエラーにする。デコーダは公式の NSF-HiFiGAN のほか、Applio の RefineGAN (`.pth` の `vocoder` が `RefineGAN`。24 / 32 kHz、F0 あり) を読む (全バックエンド。GPU バックエンドでは、生成器の中で足す雑音を CPU で作って入力として渡す) |
+| HSVC のモデル (`.pth`) | [HSVC](https://github.com/IAHispano/HSVC) **V5** (`architecture` が `hsvc`。16〜48 kHz)。HuBERT には SPIN v2 の重みを渡す。CPU と DirectML のバックエンドだけ (下の「HSVC のモデル」)。V5 より前の形のものはエラーにする |
 | HuBERT base の重み | 12 層目の 768 次元の出力を使う。fairseq 形式 (`hubert_base.pt` = ContentVec) と、transformers 形式 (`pytorch_model.bin`) を読む。ネットワークは HuBERT base で固定なので、同じ形で重みだけが違うもの (各言語の HuBERT base、SPIN) も使える。声のモデルが学習に使ったものを渡すこと (`rvcn_probe_model` が種類を返す) |
 | 因果的 HuBERT の重み (任意) | 軽量化モード 2 でだけ使う。ContentVec を、過去の音だけを見る形に蒸留したもの (蒸留に使った音声は英語と日本語)。`tools/make_causal_hubert.py` が書く形式 (PyTorch の state dict、fp16) を読む。ContentVec で学習された声のモデル用 |
 | `astraf0.pt` / `rmvpe.pt` | F0 の推定。AstraF0 と RMVPE のどちらかを渡す (同じ `rmvpe_path`。どちらかはファイルの中身で見分ける)。F0 ありのモデルでだけ必要 |
@@ -27,12 +28,29 @@ RVC v2 の声質変換を、PyTorch や ONNX Runtime を使わずに実行する
 
 モデルのファイルは同梱しない。
 
+### HSVC のモデル
+
+生成器の定義は HSVC (MIT ライセンス) の `hsvc/vc/model.py`、`hsvc/vocoder/` に合わせた (コードは移植ではなく、定義から書き起こしたもの)。
+`reduce_artifacts` を有効にした推論と同じ計算をする。同じ入力なら、切り出した窓の出力は全体を計算した出力と同じになる。
+
+- **計算する場所**: 生成器は常に CPU (`hsvc.hpp`)。DirectML バックエンドでは、HuBERT と RMVPE を GPU (HuBERT は NPU も可) で計算し、
+  その間に AstraF0 を CPU で計算する (`dml/hsvc_dml.hpp`)。TensorRT / ROCm / Metal では、ストリームの作成がエラーになる。
+- **窓のつなぎ** (`hsvc_voice.hpp`): 発振器の位相と雑音の列を前の窓から続けるので、重なる部分の波形がそろう。
+- **HSVC のオフライン変換との違い**:
+  - 音量の曲線を、モデルのレートの音ではなく 16 kHz の窓から求める (3 kHz より上は、HSVC が 16 kHz の入力用に決めている正規化を使う)。
+  - 音量の補正と有声判定の下限を、ファイル全体ではなく直近 20 秒の統計から決める。補正量は少しずつ変える (1 秒に 12 dB まで上げ、30 dB まで下げる)。
+  - HuBERT の特徴は、窓が動いても同じ時刻に対応するように 100 Hz へ補間する。
+  - AstraF0 を使うときは、その確率を RMVPE の値の目盛りに直して有声の確信度にする (HSVC は RMVPE の値で学習されている)。
+  - index は、このエンジンの通常の混合 (`index_ratio` / `protect`) を使う。`.pth` に入っている index (`feature_index`) と、HSVC の適応的な
+    混合は使わない。
+  - 声の埋め込みを参照音声から作る機能 (one-shot) は無い。
+
 ## フォルダの構成
 
 | 場所 | 内容 |
 |---|---|
 | `include/rvcn/rvcn.h` | **公開 API** (C)。前半が窓単位の低レベル API、後半がコア API (`rvcn_stream_*`) |
-| `include/rvcn/*.hpp` | エンジン本体 (ヘッダ主体)。`pth.hpp` チェックポイントの読み込み、`hubert.hpp` / `causal_hubert.hpp` (軽量化モード 2 の因果的 HuBERT) / `rmvpe.hpp` / `model.hpp` 各段、`index.hpp` index 検索、`pipeline.hpp` CPU のパイプライン、`resample.hpp` 周波数変換、`core.hpp` / `nn.hpp` / `conv.hpp` / `simd.hpp` 共通の部品、`file_id.hpp` モデルファイルの指紋 |
+| `include/rvcn/*.hpp` | エンジン本体 (ヘッダ主体)。`pth.hpp` チェックポイントの読み込み、`hubert.hpp` / `causal_hubert.hpp` (軽量化モード 2 の因果的 HuBERT) / `rmvpe.hpp` / `model.hpp` 各段、`index.hpp` index 検索、`pipeline.hpp` CPU のパイプライン、`hsvc.hpp` / `hsvc_voice.hpp` HSVC の生成器とその入力の曲線 (`fft.hpp`、`rng.hpp` を使う)、`resample.hpp` 周波数変換、`core.hpp` / `nn.hpp` / `conv.hpp` / `simd.hpp` 共通の部品、`file_id.hpp` モデルファイルの指紋 |
 | `include/rvcn/backend_iface.h` | C API とバックエンドの間の内部インタフェース (公開 API ではない) |
 | `include/rvcn/dml/` | GPU バックエンド共通のグラフ記述 (`ir.hpp`)、各段をグラフとして組む部分 (`hubert_dml.hpp` など)、グラフを CPU で評価する参照実装 (`ref_exec.hpp`)、DirectML での実行 (`dml_backend.hpp`、`dml_single.hpp`) |
 | `include/rvcn/trt/`、`include/rvcn/metal/` | 同じグラフを TensorRT / Metal (MPSGraph) で実行する部分 |
@@ -53,7 +71,7 @@ RVC v2 の声質変換を、PyTorch や ONNX Runtime を使わずに実行する
 - **軽量化モード** (`rvcn_stream_config.lite_mode`。既定は `RVCN_LITE_MODE_ORIGINAL`): モード 1 (`RVCN_LITE_MODE_1`) は、つなぎのために
   保留する末尾 (`crossfade_sec + sola_sec`) のうち 10 ms だけをクロスフェードに使い、`crossfade_sec` の残りを右側の文脈としてだけ使う。
   このとき `crossfade_sec` は保留する長さを意味し、遅延は変わらない。CPU バックエンドは、使わない音のためだけの計算
-  (HiFi-GAN デコーダの一部) を省く。RefineGAN のモデルと GPU バックエンドは計算を省かない。
+  (HiFi-GAN デコーダの一部) を省く。RefineGAN と HSVC のモデル、GPU バックエンドは計算を省かない。
   モード 2 (`RVCN_LITE_MODE_2`) は、モード 1 に加えて、HuBERT を因果的 HuBERT
   (`rvcn_stream_config.causal_hubert_path`) に置き換える。特徴が過去の音だけで決まるので、チャンクごとに新しく届いた分の
   フレームだけを計算し、残りは前に計算したものを使う。特徴は通常の HuBERT と同じものにはならない (英語と日本語の音声で蒸留した近似)。
@@ -117,7 +135,7 @@ cmake --build build -j
 ```
 
 - できるもの: `librvcn.a`、`librvcn.so` (macOS は `librvcn.dylib`。公開するシンボルは `rvcn_*` だけ)、確認ツール
-  (`rvcn_stream_tool`、`rvcn_capi_test`、`rvcn_pth`、`rvcn_index`、`rvcn_resample`、`rvcn_voicing`、`rvcn_tail_check`、`rvcn_graph_check`、`rvcn_graph_check2`)。
+  (`rvcn_stream_tool`、`rvcn_capi_test`、`rvcn_pth`、`rvcn_index`、`rvcn_resample`、`rvcn_hsvc_check`、`rvcn_voicing`、`rvcn_tail_check`、`rvcn_graph_check`、`rvcn_graph_check2`)。
 - `-DRVCN_ARCH_FLAGS="-march=native"` のように命令セットを変えられる。
 - Linux の `librvcn.so` は libstdc++ / libgcc を静的に含む。
 - CMake でできる `librvcn` に入るのは CPU バックエンドだけ (TensorRT は下。DirectML / Metal は Rust の crate からビルドする)。
@@ -196,6 +214,8 @@ CPU バックエンドだけなら CMake でビルドできる。Metal バック
 | `rvcn_capi_test` | 純粋な C から静的ライブラリを呼ぶ確認 (低レベル API、エラーの返り方) | `rvcn_capi_test synth.pth hubert_base.pt [rmvpe.pt]` |
 | `rvcn_pth` | チェックポイントの中身 (設定、テンソルの一覧と要約値) を表示する | `rvcn_pth X.pth [--tensors] [--opaque]` |
 | `rvcn_astraf0` | AstraF0 だけを動かして F0 を書き出す (公式実装との照合用)。時間も出す | `rvcn_astraf0 astraf0.pt in.f32 f0.f32 [threads]` |
+| `rvcn_hsvc_check` | HSVC のジェネレータと制御値の計算を、公式実装の結果と比べる。学習済みモデルは不要 (照合用のファイルは `make_hsvc_fixture.py` が作る)。`--time` でモデルの計算時間を測る | `rvcn_hsvc_check DIR`<br>`rvcn_hsvc_check --time X.pth [--threads 4]` |
+| `make_hsvc_fixture.py` | 上の照合用のファイルを作る (PyTorch と `pip install hsvc` が要る。CMake のターゲットではない) | `python tools/make_hsvc_fixture.py DIR` |
 | `rvcn_voicing` | protect が無声フレームだけに効くことを確かめる。モデル不要 | `rvcn_voicing /tmp/tiny.index` |
 | `rvcn_index` | index ファイルの読み込みと検索の確認、検索の時間 | `rvcn_index --index X.index`<br>`rvcn_index --index X.index --queries q.f32 --out DIR` |
 | `rvcn_resample` | 周波数変換だけを動かす (特性、呼び出しの分け方によらないこと、速さ、ファイルの変換) | `rvcn_resample --from 48000 --to 16000 [--in in.f32 --out out.f32]` |

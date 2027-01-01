@@ -343,6 +343,9 @@ class Synth {
   void read_config(const pth::Checkpoint& ck) {
     const int root = ck.root;
     if (ck.at(root).kind != pth::Kind::Dict) throw std::runtime_error("checkpoint root is not a dict");
+    const int arch = ck.get(root, "architecture");
+    if (arch >= 0 && ck.at(arch).kind == pth::Kind::Str && (ck.at(arch).s == "hsvc" || ck.at(arch).s == "harmonix"))
+      throw std::runtime_error("this is an HSVC voice model: only the cpu and directml backends support it");
     wd_ = ck.get(root, "weight");
     const int cfg = ck.get(root, "config");
     if (wd_ < 0 || cfg < 0 || ck.at(cfg).kind != pth::Kind::List || ck.at(cfg).items.size() != 18)
