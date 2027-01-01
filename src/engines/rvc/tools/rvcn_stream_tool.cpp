@@ -8,6 +8,7 @@
 //     [--causal-hubert X.pt]  causal HuBERT file (lite mode 2 on the cpu backend)
 //     [--pitch-shift st] [--speaker-id N]
 //     [--threads 4 --pin 0,2,4,6] [--device N] [--precision default|fp32|fp16] [--cache DIR] [--seed N]
+//     [--npu] [--openvino DIR]   HuBERT on the NPU (directml backend); folder of openvino_c.dll
 //     [--index X.index --index-ratio 0..1 --protect 0..0.5]   feature index (faiss IVF Flat file)
 //     [--highpass HZ] [--lowpass HZ] [--gate-db DB] [--level-match RATE]   noise control (rvcn_stream_set_noise): each
 //                             option turns its step on
@@ -83,6 +84,8 @@ int main(int argc, char** argv) {
   c.causal_hubert_path = a.count("causal-hubert") ? a["causal-hubert"].c_str() : nullptr;
   c.threads = geti("threads", 4);
   c.device = geti("device", -1);
+  c.feature_device = a.count("npu") ? RVCN_FEATURE_DEVICE_NPU : RVCN_FEATURE_DEVICE_BACKEND;
+  c.openvino_dir = a.count("openvino") ? a["openvino"].c_str() : nullptr;
   c.speaker_id = geti("speaker-id", 0);
   c.pitch_shift = float(getd("pitch-shift", 0.0));
   c.seed = a.count("seed") ? std::strtoull(a["seed"].c_str(), nullptr, 10) : 0;

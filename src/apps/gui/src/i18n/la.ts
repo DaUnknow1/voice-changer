@@ -80,6 +80,8 @@ export const la: Dict = {
   backendUnavailable: "non praesto",
   recommendedBackend: "In hac machina commendatur: {backend}",
   useRecommended: "Utere {backend}",
+  gpuAuto: "Sponte ({name})",
+  gpuNotFound: "{name} (non inventum)",
   precision: "Subtilitas",
   threads: "Fila CPU",
   preventSleep: "Computatrum vigil tene dum vox convertitur",
@@ -349,6 +351,9 @@ export const la: Dict = {
   f0EstimatorHelp:
     "AstraF0 levior est et fasciculum minorem habet. RMVPE ratio prior est; fasciculus eius (circiter 180 MB) depromitur cum eligitur.",
   f0EstimatorPending: "Donec {name} paratum sit, {other} adhibetur.",
+  featureDevice: "Analysis sermonis (HuBERT)",
+  featureDeviceHelp:
+    "NPU analysin sermonis suscipere potest; ita GPU plus spatii habet (exempli gratia ad ludos). Exemplar vocis semper in GPU operatur. Initium primum cum NPU, et primum post longitudinem segmenti vel contextus mutatam, diutius durat, quia exemplar analyseos ad NPU compilatur.",
   liteMode: "Modus levis",
   liteModeOriginal: "Pristinus",
   liteMode1: "Modus levis 1",

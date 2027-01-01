@@ -1,10 +1,10 @@
-//! rvcn.h (src/engines/rvc/include/rvcn/rvcn.h、ABI 7) の宣言をそのまま写したもの。
+//! rvcn.h (src/engines/rvc/include/rvcn/rvcn.h、ABI 8) の宣言をそのまま写したもの。
 //! 通常は [`crate::Engine`] (コア API) を使う。ここには、コア API ではない窓単位の低レベル API (`rvcn_create` /
 //! `rvcn_process_window` など。計測・検証用) の宣言も含まれる。
 #![allow(non_camel_case_types)]
 use std::ffi::c_char;
 
-pub const RVCN_ABI_VERSION: i32 = 7;
+pub const RVCN_ABI_VERSION: i32 = 8;
 pub const RVCN_OK: i32 = 0;
 pub const RVCN_ERR_ARG: i32 = -1;
 pub const RVCN_ERR_LOAD: i32 = -2;
@@ -15,6 +15,8 @@ pub const RVCN_F0_FULL: i32 = 1;
 pub const RVCN_LITE_MODE_ORIGINAL: i32 = 0;
 pub const RVCN_LITE_MODE_1: i32 = 1;
 pub const RVCN_LITE_MODE_2: i32 = 2;
+pub const RVCN_FEATURE_DEVICE_BACKEND: i32 = 0;
+pub const RVCN_FEATURE_DEVICE_NPU: i32 = 1;
 pub const RVCN_BACKEND_COUNT: i32 = 5;
 
 #[repr(C)]
@@ -102,6 +104,8 @@ pub struct rvcn_stream_config {
     pub seed: u64,
     pub lite_mode: i32,
     pub causal_hubert_path: *const c_char,
+    pub feature_device: i32,
+    pub openvino_dir: *const c_char,
 }
 
 #[repr(C)]
@@ -144,6 +148,7 @@ pub struct rvcn_stream_info {
     pub lite_mode: i32,
     pub join_crossfade_sec: f64,
     pub causal_hubert: i32,
+    pub feature_device: i32,
 }
 
 #[repr(C)]
@@ -213,6 +218,27 @@ unsafe extern "C" {
 
     pub fn rvcn_backend_name(backend: i32) -> *const c_char;
     pub fn rvcn_backend_status(backend: i32, reason: *mut c_char, reason_size: usize) -> i32;
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct rvcn_device_info {
+    pub name: [c_char; 256],
+    pub vendor_id: u32,
+    pub device_id: u32,
+    pub dedicated_bytes: u64,
+    pub shared_bytes: u64,
+}
+
+unsafe extern "C" {
+    pub fn rvcn_backend_devices(backend: i32, out: *mut rvcn_device_info, capacity: i32) -> i32;
+    pub fn rvcn_npu_status(
+        openvino_dir: *const c_char,
+        name: *mut c_char,
+        name_size: usize,
+        reason: *mut c_char,
+        reason_size: usize,
+    ) -> i32;
 }
 
 #[repr(C)]

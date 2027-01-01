@@ -192,6 +192,46 @@ fn uses_causal_hubert(lite_mode: &str, backend: &str, embedder: &str) -> bool {
     lite_mode == "lite2" && backend == "cpu" && embedder == "contentvec"
 }
 
+/// HuBERT を動かす場所。NPU を使えるのは DirectML バックエンドだけで、ほかのバックエンドでは設定を無視する。
+fn engine_feature_device(feature_device: &str, backend: &str) -> rvcn::FeatureDevice {
+    if backend == "directml" {
+        rvcn::FeatureDevice::from_name(feature_device).unwrap_or_default()
+    } else {
+        rvcn::FeatureDevice::Backend
+    }
+}
+
+/// 設定の GPU (番号と名前) から、エンジンに渡す番号を決める (None: 自動)。`devices` はバックエンドが挙げた GPU。
+/// 番号の GPU の名前が設定と違えば (起動のたびに順番が変わりうる)、同じ名前の最初の GPU を使う。
+fn resolve_gpu(
+    backend: &str,
+    index: Option<u32>,
+    name: Option<&str>,
+    devices: &[rvcn::DeviceInfo],
+) -> ServerCoreResult<Option<u32>> {
+    let (Some(index), Some(name)) = (index, name) else {
+        return Ok(index);
+    };
+    if devices.is_empty() {
+        // GPU の一覧を出さないバックエンド: 名前があるのは、別のバックエンドのときに選んだものなので使わない。
+        // directml で一覧を取れなかったときは、番号のまま渡してエンジンに理由を出させる
+        return Ok((backend == "directml").then_some(index));
+    }
+    let named = || devices.iter().filter(|d| d.name == name);
+    named()
+        .find(|d| d.index == index)
+        .or_else(|| named().next())
+        .map(|d| Some(d.index))
+        .ok_or_else(|| {
+            ServerCoreError::new(
+                "unsupported",
+                format!(
+                    "The selected GPU \"{name}\" was not found. Choose another GPU in the advanced settings."
+                ),
+            )
+        })
+}
+
 /// エンジンに渡す軽量化モード。因果的 HuBERT を使わない組み合わせ ([`uses_causal_hubert`]) と、そのファイルがまだ
 /// 使えない間 (取得中、取得の失敗) は、lite2 の代わりに lite1 を渡す。
 fn engine_lite_mode<'a>(
@@ -305,6 +345,8 @@ pub struct EngineStatus {
     /// 特徴を因果的 HuBERT で計算しているか。`lite_mode` が "lite2" でも、ContentVec 以外の特徴抽出モデルで
     /// 学習された声のモデルと、GPU バックエンドでは false (軽量化モード 1 と同じ動作)。
     pub causal_hubert: bool,
+    /// HuBERT を動かしている場所 ("backend" / "npu")。
+    pub feature_device: String,
     /// 音高の推定に使っているもの ("astraf0" / "rmvpe"。F0 なしのモデルでは null)。選ばれたほうのファイルがまだ使えない間は、
     /// 設定 `f0_estimator` と違うことがある。
     pub f0_estimator: Option<String>,
@@ -2288,7 +2330,10 @@ struct EngineKey {
     sola_ms: u32,
     threads: u32,
     cpus: Vec<u32>,
-    gpu: Option<u32>,
+    /// 設定の GPU (番号と名前)。エンジンに渡す番号は、作るときに決める ([`resolve_gpu`])。
+    gpu: (Option<u32>, Option<String>),
+    /// HuBERT を動かす場所 ([`engine_feature_device`])。
+    feature_device: rvcn::FeatureDevice,
     /// GPU では話者がグラフに焼き込まれるので鍵に入れる (CPU では None)。
     speaker: Option<u32>,
     /// エンジンに持たせる index の版 (持たせないなら None)。[`index_in_engine`] 参照。
@@ -3006,7 +3051,8 @@ impl Worker {
             sola_ms: g.sola_ms(),
             threads: g.threads,
             cpus: g.cpu_affinity.clone(),
-            gpu: g.gpu_device,
+            gpu: (g.gpu_device, g.gpu_device_name.clone()),
+            feature_device: engine_feature_device(&g.feature_device, &g.backend),
             speaker: gpu.then_some(m.speaker_id),
             index: index_in_engine(&g.backend, d.index_rev, m.index_ratio),
             embedder: d.embedder.clone(),
@@ -3068,9 +3114,18 @@ impl Worker {
         // 因果的 HuBERT: 軽量化モード 2 のときだけ渡す
         let lite_mode = rvcn::LiteMode::from_name(&key.lite_mode).unwrap_or_default();
         let causal_hubert = self.shared.causal_hubert_path(lite_mode.name());
+        let backend = rvcn::Backend::from_name(&key.backend)
+            .ok_or_else(|| ServerCoreError::invalid("unknown backend"))?;
+        let (gpu, gpu_name) = (key.gpu.0, key.gpu.1.as_deref());
+        let device = resolve_gpu(&key.backend, gpu, gpu_name, &rvcn::backend_devices(backend))?;
+        if device != gpu {
+            log_info!(
+                "engine",
+                "gpu_device={gpu:?} is replaced with {device:?} gpu_device_name={gpu_name:?}"
+            );
+        }
         let config = rvcn::Config {
-            backend: rvcn::Backend::from_name(&key.backend)
-                .ok_or_else(|| ServerCoreError::invalid("unknown backend"))?,
+            backend,
             synth,
             hubert,
             // エンジンは、渡されたファイルの中身で AstraF0 か RMVPE かを見分ける (F0 なしのモデルでは無くてよい)
@@ -3093,7 +3148,8 @@ impl Worker {
             threads: key.threads,
             cpus: key.cpus.clone(),
             spin_us: None,
-            device: key.gpu,
+            device,
+            feature_device: key.feature_device,
             precision: rvcn::Precision::from_name(&key.precision).unwrap_or_default(),
             speaker_id: s.speaker_id,
             pitch_shift: s.pitch_shift as f32,
@@ -3273,7 +3329,7 @@ impl Worker {
             };
             let condition = |cached: bool| {
                 format!(
-                    "{}|{}|f0:{}|index:{}|cache:{}{}",
+                    "{}|{}|f0:{}|index:{}|cache:{}{}{}",
                     key.backend,
                     key.precision,
                     match (has_f0, key.f0_estimator.as_str()) {
@@ -3286,6 +3342,11 @@ impl Worker {
                         if cached { "hit" } else { "miss" }
                     } else {
                         "-"
+                    },
+                    if key.feature_device == rvcn::FeatureDevice::Npu {
+                        "|npu"
+                    } else {
+                        ""
                     },
                     reuse_kind
                 )
@@ -3307,11 +3368,14 @@ impl Worker {
             self.set_status(|s| s.build = Some(build));
             log_info!(
                 "engine",
-                "building model={model:?} backend={} precision={} chunk_ms={} threads={}",
+                "building model={model:?} backend={} precision={} chunk_ms={} threads={} gpu_device={:?} gpu_device_name={:?} feature_device={}",
                 key.backend,
                 key.precision,
                 key.chunk_ms,
-                key.threads
+                key.threads,
+                key.gpu.0,
+                key.gpu.1,
+                key.feature_device.name()
             );
             let t0 = Instant::now();
             let cache_before = cache::snapshot(&self.shared.cache_dir());
@@ -3366,6 +3430,7 @@ impl Worker {
                         ),
                         chunk_sec: key.chunk_ms as f64 / 1000.0,
                         causal_hubert: info.causal_hubert,
+                        feature_device: info.feature_device.name().into(),
                         f0_estimator: info.has_f0.then(|| key.f0_estimator.clone()),
                         index: info.index_loaded.then(|| EngineIndexStatus {
                             vectors: info.index_vectors,
@@ -3868,6 +3933,63 @@ mod tests {
             "original"
         );
         assert!(!uses_causal_hubert("lite1", "cpu", "contentvec"));
+    }
+
+    /// GPU は名前を優先して選ぶ。番号だけの指定はそのまま渡し、一覧の無いバックエンドでは名前つきの指定を使わない。
+    #[test]
+    fn gpu_is_found_by_name() {
+        let devices = |names: &[&str]| -> Vec<rvcn::DeviceInfo> {
+            (0..)
+                .zip(names)
+                .map(|(index, name)| rvcn::DeviceInfo {
+                    index,
+                    name: name.to_string(),
+                    vendor_id: 0,
+                    memory_bytes: 0,
+                })
+                .collect()
+        };
+        let two = devices(&["Arc", "RTX"]);
+        let dml = |index, name, list: &[rvcn::DeviceInfo]| {
+            resolve_gpu("directml", index, name, list).map_err(|e| e.message)
+        };
+        // 自動 (名前だけが残っていても自動)
+        assert_eq!(dml(None, None, &two), Ok(None));
+        assert_eq!(dml(None, Some("RTX"), &two), Ok(None));
+        // 番号と名前が合う / 順番が変わった
+        assert_eq!(dml(Some(1), Some("RTX"), &two), Ok(Some(1)));
+        assert_eq!(dml(Some(0), Some("RTX"), &two), Ok(Some(1)));
+        assert_eq!(dml(Some(7), Some("Arc"), &two), Ok(Some(0)));
+        // 同じ名前の GPU が複数: 番号が合うもの、無ければ最初のもの
+        let same = devices(&["Arc", "RTX", "RTX"]);
+        assert_eq!(dml(Some(2), Some("RTX"), &same), Ok(Some(2)));
+        assert_eq!(dml(Some(0), Some("RTX"), &same), Ok(Some(1)));
+        // 名前が無い: 番号のまま (範囲の外はエンジンがエラーにする)
+        assert_eq!(dml(Some(1), None, &two), Ok(Some(1)));
+        assert_eq!(dml(Some(7), None, &two), Ok(Some(7)));
+        // 見つからない
+        assert_eq!(
+            dml(Some(0), Some("GTX"), &two),
+            Err("The selected GPU \"GTX\" was not found. Choose another GPU in the advanced settings.".to_string())
+        );
+        // 一覧が無い: directml は番号をエンジンに渡し、ほかのバックエンドは名前つきの指定だけを自動にする
+        assert_eq!(dml(Some(1), Some("RTX"), &[]), Ok(Some(1)));
+        for backend in ["cpu", "tensorrt", "rocm", "metal"] {
+            let f = |index, name| resolve_gpu(backend, index, name, &[]).unwrap();
+            assert_eq!(f(Some(1), Some("RTX")), None);
+            assert_eq!(f(Some(1), None), Some(1));
+            assert_eq!(f(None, None), None);
+        }
+    }
+
+    #[test]
+    fn npu_is_used_only_with_directml() {
+        use rvcn::FeatureDevice::{Backend, Npu};
+        assert_eq!(engine_feature_device("npu", "directml"), Npu);
+        assert_eq!(engine_feature_device("backend", "directml"), Backend);
+        for backend in ["cpu", "tensorrt", "rocm", "metal"] {
+            assert_eq!(engine_feature_device("npu", backend), Backend);
+        }
     }
 
     /// 選ばれた推定方法のファイルがまだ使えない間だけ、もう一方で動く。

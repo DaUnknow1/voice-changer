@@ -80,6 +80,8 @@ export const ru: Dict = {
   backendUnavailable: "недоступен",
   recommendedBackend: "Рекомендуется на этом компьютере: {backend}",
   useRecommended: "Использовать {backend}",
+  gpuAuto: "Автоматически ({name})",
+  gpuNotFound: "{name} (не найден)",
   precision: "Точность",
   threads: "Потоки CPU",
   preventSleep: "Не давать компьютеру засыпать во время преобразования",
@@ -351,6 +353,9 @@ export const ru: Dict = {
   f0EstimatorHelp:
     "AstraF0 требует меньше вычислений, и его файл меньше. RMVPE — прежний способ; его файл (около 180 MB) скачивается при выборе.",
   f0EstimatorPending: "Пока {name} не готов, используется {other}.",
+  featureDevice: "Анализ речи (HuBERT)",
+  featureDeviceHelp:
+    "NPU может взять анализ речи на себя — тогда у GPU остаётся больше ресурсов (например, для игр). Голосовая модель всегда работает на GPU. Первый запуск с NPU, а также первый после изменения длины фрагмента или контекста длится дольше: модель анализа компилируется для NPU.",
   liteMode: "Облегчённый режим",
   liteModeOriginal: "Исходный",
   liteMode1: "Облегчённый режим 1",

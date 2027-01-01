@@ -80,6 +80,8 @@ export const fr: Dict = {
   backendUnavailable: "indisponible",
   recommendedBackend: "Recommandé sur cette machine : {backend}",
   useRecommended: "Utiliser {backend}",
+  gpuAuto: "Automatique ({name})",
+  gpuNotFound: "{name} (introuvable)",
   precision: "Précision",
   threads: "Threads CPU",
   preventSleep: "Empêcher la mise en veille pendant la conversion",
@@ -360,6 +362,9 @@ export const fr: Dict = {
   f0EstimatorHelp:
     "AstraF0 est plus léger et son fichier est plus petit. RMVPE est la méthode précédente ; son fichier (environ 180 MB) est téléchargé lorsque vous le sélectionnez.",
   f0EstimatorPending: "{other} est utilisé tant que {name} n'est pas prêt.",
+  featureDevice: "Analyse de la parole (HuBERT)",
+  featureDeviceHelp:
+    "Le NPU peut se charger de l'analyse de la parole, ce qui laisse plus de marge au GPU (par exemple pour les jeux). Le modèle de voix s'exécute toujours sur le GPU. Le premier démarrage avec le NPU, ainsi que le premier après un changement de la durée de bloc ou de contexte, est plus long, car le modèle d'analyse est compilé pour celui-ci.",
   liteMode: "Mode allégé",
   liteModeOriginal: "Original",
   liteMode1: "Mode allégé 1",

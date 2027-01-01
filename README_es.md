@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 Un cambiador de voz en tiempo real que usa IA. Funciona con un motor de inferencia propio, sin Python ni PyTorch, y
-cada descarga ocupa unos 10 MB. Funciona solo con CPU, y con una GPU la latencia es menor.
+cada descarga ocupa unos 10 MB (unos 57 MB en Windows, porque incluye el runtime de OpenVINO para las NPU de Intel). Funciona solo con CPU, y con una GPU la latencia es menor.
 
 v3 es una reescritura. No es compatible con los ajustes, los datos ni la API de v2 y versiones anteriores.
 
@@ -89,7 +89,7 @@ Tamaño del archivo que se descarga. Para v1, son los paquetes usados en la medi
 
 | OS | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (sin paquete; se ejecuta desde el código fuente) | 8.4 MB |
 
@@ -152,6 +152,13 @@ mientras el tiempo de procesamiento de «Rendimiento» se mantenga por debajo de
 Elige el backend en «Más opciones» → «Ajustes avanzados». Solo aparecen los backends que admite la descarga.
 
 - **Windows (DirectML)** y **macOS (Metal)** no necesitan ninguna preparación adicional.
+- **Elegir la GPU en Windows**: con el backend DirectML, «GPU» en «Ajustes avanzados» permite elegir qué GPU se usa. «Automática» usa la
+  primera.
+- **NPU de Intel (Windows 11; experimental, desactivada por defecto)**: con el backend DirectML, pon «Análisis del habla (HuBERT)» en
+  «NPU», en «Ajustes avanzados», para ejecutar HuBERT en la NPU de un procesador Intel Core Ultra. El modelo de voz sigue en la GPU.
+  Necesita un [controlador de la NPU de Intel](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html)
+  actualizado y el [paquete redistribuible de Visual C++ 2015-2022 (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). El primer inicio tarda
+  más porque el modelo se compila para la NPU. Todavía no se ha probado en hardware con NPU real.
 - **DirectML en Windows 10** necesita una `DirectML.dll` más reciente, que debes añadir tú mismo. La que incluye Windows 10 es demasiado antigua,
   y al iniciar la conversión falla con `DMLCreateDevice1 failed`. Abre [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) en NuGet, haz clic en
   «Download package», cambia la extensión del archivo `.nupkg` descargado a `.zip`, extráelo y copia `bin\x64-win\DirectML.dll` en la carpeta

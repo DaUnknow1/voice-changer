@@ -17,7 +17,7 @@ namespace rvcn::dml {
 struct DmlSingle : SingleBackend {
   using P = DmlSinglePipeline;
   Device& dv;
-  Runner *ra, *rh, *rc;  // rh, rc: split only
+  Runner *ra, *rh, *rc;  // rh, rc: split only; rh is null with external features (P::external)
   P& p;
   bool spin, want_tail = true;
   double ms_pack = 0, ms_gpu = 0, ms_read = 0, gpu_disp = 0;
@@ -28,6 +28,7 @@ struct DmlSingle : SingleBackend {
   DmlSingle(Device& d, Runner* a, Runner* h, Runner* c, P& pl, bool sp, bool index_roundtrip = false)
       : dv(d), ra(a), rh(h), rc(c), p(pl), spin(sp), index_rt(index_roundtrip) {
     if (index_rt && !p.split) throw std::runtime_error("dml: the index needs the split form");
+    if (p.split && p.external && !index_rt) throw std::runtime_error("dml: external features need the single graph or the index round trip");
     if (p.split && !ra && !index_rt)
       throw std::runtime_error("dml: the split form of a model without F0 (HuBERT | synth) is only implemented for the index round trip");
     if (ra && p.slot[P::U_STATE].graph >= 0)
@@ -77,15 +78,20 @@ struct DmlSingle : SingleBackend {
     if (index_rt) {
       if (ra) {
         ra->record(nullptr, true);
-        dv.submit();
+        if (rh) dv.submit();
+        else dv.submit_wait(spin);
       }
-      rh->record(nullptr, true);
-      dv.submit_wait(spin);
-      if (ra) ra->collect();
-      rh->collect();
-      phone_.resize(rh->out_elems());
-      rh->get_output(phone_.data());
+      if (rh) {
+        rh->record(nullptr, true);
+        dv.submit_wait(spin);
+        rh->collect();
+        phone_.resize(rh->out_elems());
+        rh->get_output(phone_.data());
+      } else {
+        phone_.assign(in[P::U_PHONE], in[P::U_PHONE] + size_t(768) * size_t(p.T));
+      }
       if (ra) {
+        ra->collect();
         tmp_.resize(ra->out_elems());
         ra->get_output(tmp_.data());
       }
@@ -100,7 +106,7 @@ struct DmlSingle : SingleBackend {
       rc->get_output(out);
       if (ra) std::memcpy(out + p.out_samples, tmp_.data() + p.a_tail, sizeof(float) * size_t(2 * p.T + p.f0_frames));
       if (p.off_phone >= 0) std::memcpy(out + p.off_phone, phone_.data(), phone_.size() * 4);
-      gpu_disp = (ra ? ra->gpu_ms[1] : 0) + rh->gpu_ms[1] + rc->gpu_ms[1];
+      gpu_disp = (ra ? ra->gpu_ms[1] : 0) + (rh ? rh->gpu_ms[1] : 0) + rc->gpu_ms[1];
       ms_pack = t1 - t0;
       ms_read = qpc_ms() - t1 - ms_gpu - (tb - ta);
       return;

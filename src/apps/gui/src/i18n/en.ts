@@ -79,6 +79,8 @@ export const en = {
   backendUnavailable: "unavailable",
   recommendedBackend: "Recommended on this machine: {backend}",
   useRecommended: "Use {backend}",
+  gpuAuto: "Automatic ({name})",
+  gpuNotFound: "{name} (not found)",
   precision: "Precision",
   threads: "CPU threads",
   preventSleep: "Keep the computer awake while converting",
@@ -348,6 +350,9 @@ export const en = {
   f0EstimatorHelp:
     "AstraF0 is lighter and its file is smaller. RMVPE is the previous method; its file (about 180 MB) is downloaded when you select it.",
   f0EstimatorPending: "{other} is used until {name} is ready.",
+  featureDevice: "Speech analysis (HuBERT)",
+  featureDeviceHelp:
+    "The NPU can take over speech analysis, which leaves the GPU more room (for example for games). The voice model always runs on the GPU. The first start with the NPU, and the first one after changing the chunk or context length, takes longer because the analysis model is compiled for it.",
   liteMode: "Lightweight mode",
   liteModeOriginal: "Original",
   liteMode1: "Lightweight mode 1",

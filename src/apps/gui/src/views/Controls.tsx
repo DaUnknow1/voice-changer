@@ -140,6 +140,7 @@ export function MainControls() {
         <h2>{t("mainControls")}</h2>
         <div className="row">
           <span className="pill">{settings.global.backend}</span>
+          {status.engine?.feature_device === "npu" ? <span className="pill">HuBERT: NPU</span> : null}
           {status.engine ? <span className="pill">{status.engine.sample_rate / 1000}k</span> : null}
           {embedder ? <span className="pill">{embedder}</span> : null}
           {model?.vocoder && model.vocoder !== "HiFi-GAN" ? (

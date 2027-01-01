@@ -593,13 +593,25 @@ fn backend_packaged(name: &str, available: bool, reason: &str) -> bool {
 }
 
 async fn info(State(app): State<App>) -> Api {
-    let backends: Vec<Value> = server_core::backends()
-        .into_iter()
-        .map(|b| {
-            let packaged = backend_packaged(b.backend.name(), b.available, &b.reason);
-            json!({"name": b.backend.name(), "available": b.available, "packaged": packaged, "reason": b.reason})
-        })
-        .collect();
+    // NPU の確認は、最初の 1 回だけ OpenVINO を読み込むので時間がかかる (GPU の一覧は毎回調べる)
+    let (backends, npu) = tokio::task::spawn_blocking(|| {
+        let backends: Vec<Value> = server_core::backends()
+            .into_iter()
+            .map(|b| {
+                let packaged = backend_packaged(b.backend.name(), b.available, &b.reason);
+                let devices: Vec<Value> = server_core::rvcn::backend_devices(b.backend)
+                    .into_iter()
+                    .map(|d| json!({"index": d.index, "name": d.name, "vendor_id": d.vendor_id, "memory_bytes": d.memory_bytes}))
+                    .collect();
+                json!({"name": b.backend.name(), "available": b.available, "packaged": packaged, "reason": b.reason, "devices": devices})
+            })
+            .collect();
+        let n = server_core::rvcn::npu_status();
+        let reason = (!n.available).then_some(n.reason);
+        (backends, json!({"available": n.available, "packaged": n.packaged, "name": n.name, "reason": reason}))
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()))?;
     let o = app.server_core.options();
     let cache = app.server_core.cache_info();
     let available: Vec<String> = server_core::backends()
@@ -617,6 +629,8 @@ async fn info(State(app): State<App>) -> Api {
         "gpu_cache": {"bytes": cache.total_bytes, "max_bytes": cache.max_bytes, "entries": cache.entries.len()},
         "arch": std::env::consts::ARCH,
         "backends": backends,
+        // HuBERT を NPU で動かせるか (設定 feature_device = "npu")
+        "npu": npu,
         // 設定の初期値は macOS が "metal"、ほかは "cpu" (どの計算機でも動く)。recommended_backend は、この計算機で使えるものの中から勧める値
         "default_backend": server_core::GlobalSettings::default().backend,
         "recommended_backend": server_core::os::recommended_backend(&available),
@@ -884,8 +898,8 @@ fn environment_summary(app: &App) -> String {
     line(
         "settings",
         format!(
-            "backend={} precision={} threads={}",
-            g.backend, g.precision, g.threads
+            "backend={} precision={} threads={} gpu_device={:?} gpu_device_name={:?} feature_device={}",
+            g.backend, g.precision, g.threads, g.gpu_device, g.gpu_device_name, g.feature_device
         ),
     );
     line(

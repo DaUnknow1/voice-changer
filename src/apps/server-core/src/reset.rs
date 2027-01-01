@@ -897,11 +897,19 @@ mod tests {
         populate(&d);
         put(&c.join("synth-00000000000000aa.plan"), 64);
         put(&c.join("unrelated.plan"), 5);
+        // NPU 向けにコンパイルした HuBERT (OpenVINO が読み取り専用で書く)
+        let blob = c.join("openvino/123.blob");
+        put(&blob, 100);
+        let mut p = fs::metadata(&blob).unwrap().permissions();
+        p.set_readonly(true);
+        fs::set_permissions(&blob, p).unwrap();
+        put(&c.join("openvino/unrelated.blob"), 5);
         let mut layout = Layout::new(&d);
         layout.cache_dir = Some(c.clone());
         let r = reset(&layout, &BTreeSet::from([Target::Cache]));
-        assert_eq!((r.done[0].files, r.done[0].bytes), (1, 64));
-        assert!(c.join("unrelated.plan").is_file());
+        assert_eq!((r.done[0].files, r.done[0].bytes), (2, 164));
+        assert!(c.join("unrelated.plan").is_file() && !blob.exists());
+        assert!(c.join("openvino/unrelated.blob").is_file());
         // 指定の置き場を使っているときは、データディレクトリの cache/ には触らない
         assert!(d.join("cache/single-0123456789abcdef.plan").is_file());
         let _ = fs::remove_dir_all(&d);

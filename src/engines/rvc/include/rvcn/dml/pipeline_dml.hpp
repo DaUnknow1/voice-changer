@@ -340,6 +340,22 @@ inline std::shared_ptr<RmvpePart> make_rmvpe_part(const std::string& rmvpe_path,
   return p;
 }
 
+// HuBERT on another device than the graphs (src/rvcn_directml_backend.cpp: the NPU).  begin() starts the work on one
+// window and returns, end() waits for it and writes the features [768][frames].
+struct ExternalFeatures {
+  virtual ~ExternalFeatures() = default;
+  virtual int frames() const = 0;
+  virtual void begin(const float* wave) = 0;
+  virtual void end(float* features) = 0;
+};
+
+// HubertGraph::to_phone on the CPU: append the last frame, repeat every frame twice, keep the first T.
+// features [768][frames] -> phone [768][T]
+inline void features_to_phone(const float* features, int frames, float* phone, int T) {
+  for (int c = 0; c < 768; ++c, features += frames, phone += T)
+    for (int t = 0; t < T; ++t) phone[t] = features[std::min(t / 2, frames - 1)];
+}
+
 struct SingleBackend {
   virtual ~SingleBackend() = default;
   // in[u]: unified runtime input u (DmlSinglePipeline::U_*; null for the state); out: out_total floats in the unified
@@ -355,7 +371,9 @@ class DmlSinglePipeline {
   int n_speakers = 0;  // speakers of the model (the graph is compiled for opt.speaker)
   // unified runtime inputs; slot[u] says which graph (0 = g, 1 = g_h, 2 = g_c, 3 = g_r) and which runtime input of it
   // U_ANOISE (RefineGAN models only): the noise of the AdaIN sites of the generator
-  enum { U_WAVE, U_MEL, U_SHIFT, U_NOISE, U_RND, U_STATE, U_ANOISE, U_COUNT };
+  // U_PHONE (external features only): the phone tensor [768][T]; U_WAVE is then in no graph.  In the split form it has
+  // no slot either: the backend passes it through edit_phone() to input c_phone of g_c
+  enum { U_WAVE, U_MEL, U_SHIFT, U_NOISE, U_RND, U_STATE, U_ANOISE, U_PHONE, U_COUNT };
   struct Slot {
     int graph = -1, index = -1;
   };
@@ -376,22 +394,33 @@ class DmlSinglePipeline {
   int a_har = 0, a_tail = 0, a_total = 0;  // split: offsets inside the output of g
   int c_phone = -1, c_pemb = -1, c_har = -1;  // split: runtime input indices of g_c
   double ms_cpu = 0;  // CPU work of the last call before the submission (mel, random numbers)
+  double ms_external = 0;  // external features: from the start of the last call until they were there
   // index search: see the comment above.  mixer.ratio / mixer.protect may change between calls.
   bool index_mode = false;
   IndexMixer mixer;
   double ms_index = 0;  // last call
   void set_index(std::shared_ptr<FeatureIndex> ix) {
-    if (!split) throw std::runtime_error("single pipeline: the index needs the split form");
+    if (!split && !(external && (astra || !has_f0))) throw std::runtime_error("single pipeline: the index needs the split form");
     index_mode = true;
     mixer.index = std::move(ix);
     mixer.prepare(T, hubert_frames, opt.skip_head);
   }
   // phone: [768][T] (output of g_h); f0_tail: pitchf[T] | coarse[T] | f0_raw[f0_frames] of this call, the end of the output
   // of g (null for models without F0)
-  void edit_phone(float* phone, const float* f0_tail) {
-    if (f0_tail) mixer.set_voicing(f0_tail + 2 * T, f0_frames, opt.f0_mode == F0Mode::Rolling ? opt.block_samples / 160 : 0, f0_new_);
-    mixer.apply(phone, true, f0_tail != nullptr, *pool_);
-    ms_index = mixer.ms_last;
+  void edit_phone(float* phone, const float* f0_tail) { mix_index(phone, f0_tail ? f0_tail + 2 * T : nullptr); }
+
+  // External features: HuBERT runs somewhere else (set_external, before the first process_window) and is in no graph;
+  // g_h stays empty.  The phone tensor is then a runtime input: of `g` in the form with one graph, which is enough for
+  // the index too as long as the F0 is known on the CPU (AstraF0, or a model without F0), else of g_c.
+  bool external = false;
+  static bool external_needs_split(const std::string& rmvpe_path, bool with_index) {
+    return with_index && !rmvpe_path.empty() && !AstraTrack::is_file(rmvpe_path);
+  }
+  void set_external(ExternalFeatures* x) {
+    if (!external || x->frames() != hubert_frames) throw std::runtime_error("pipeline: the external features do not fit this pipeline");
+    ext_ = x;
+    features_.resize(size_t(768) * size_t(hubert_frames));
+    phone_.resize(size_t(768) * size_t(T));
   }
   // node index marks (for backends that choose a precision per node).  In `g`: [0, mark_hubert) HuBERT (non-split
   // only), [mark_hubert, mark_rmvpe) RMVPE, [mark_rmvpe, mark_f0) F0 processing / embedding / sine source,
@@ -404,8 +433,9 @@ class DmlSinglePipeline {
 
   DmlSinglePipeline(const std::string& synth_path, const std::string& hubert_path, const std::string& rmvpe_path,
                     const PipelineOptions& o, ThreadPool& pool, bool debug_phone = false, bool split_graphs = false,
-                    bool staged_graphs = false, const StageReuse* reuse = nullptr, const GraphParts* parts = nullptr)
-      : opt(o), split(split_graphs || staged_graphs), staged(staged_graphs), pool_(&pool) {
+                    bool staged_graphs = false, const StageReuse* reuse = nullptr, const GraphParts* parts = nullptr, int external_frames = 0)
+      : opt(o), split(split_graphs || staged_graphs), staged(staged_graphs), external(external_frames > 0), pool_(&pool) {
+    if (external && (staged || debug_phone)) throw std::runtime_error("pipeline: external features are not available in this form");
     if (reuse && !staged) throw std::runtime_error("pipeline: stages can only be reused in the staged form");
     if (o.window_samples < 400 || o.block_samples < 160 || o.block_samples > o.window_samples)
       throw std::runtime_error("pipeline: invalid window / block");
@@ -417,6 +447,13 @@ class DmlSinglePipeline {
       hubert_frames = reuse->hubert_frames;
       T = o.window_samples / 160;
       if (T > 2 * (hubert_frames + 1)) T = 2 * (hubert_frames + 1);
+    } else if (external) {
+      hubert_frames = external_frames;
+      T = std::min(o.window_samples / 160, 2 * (hubert_frames + 1));
+      if (!split) {
+        slot[U_PHONE] = {0, int(g.runtime_inputs())};
+        phone = g.input({1, 768, 1, u32(T)});
+      }
     } else {
       std::shared_ptr<const HubertPart> hp = parts ? parts->hubert : nullptr;
       if (hp && hp->window_samples != o.window_samples) throw std::runtime_error("pipeline: the HuBERT part has another length");
@@ -688,6 +725,7 @@ class DmlSinglePipeline {
   // rnd: [Tf][inter] as for the CPU pipeline; noise: [noise_floats()] as for the CPU pipeline
   void process_window(SingleBackend& be, const float* window, float* out, const float* rnd = nullptr, const float* noise = nullptr) {
     const double t0 = now_ms();
+    if (ext_) ext_->begin(window);  // runs while the CPU does the rest of this function
     if (rmvpe_) rmvpe_->compute_mel(window + (opt.window_samples - f0_samples));
     if (astra_) {
       astra_->infer(window, f0_hz_.data());
@@ -714,11 +752,27 @@ class DmlSinglePipeline {
     ptrs_[U_RND] = rnd_t_.data();
     ptrs_[U_ANOISE] = synth_->refine ? noise + synth_->rg_source_noise() : nullptr;
     ms_cpu = now_ms() - t0;
+    if (ext_) {
+      ext_->end(features_.data());
+      ms_external = now_ms() - t0;
+      features_to_phone(features_.data(), hubert_frames, phone_.data(), T);
+      // in the split form the F0 comes out of `g`: the backend calls edit_phone() between the graphs
+      if (index_mode && !split) mix_index(phone_.data(), has_f0 ? f0_in_.data() : nullptr);
+      ptrs_[U_PHONE] = phone_.data();
+    }
     be.run(ptrs_.data(), all_.data());
     std::memcpy(out, all_.data(), sizeof(float) * size_t(out_samples));
   }
 
  private:
+  // f0_raw: [f0_frames], null for models without F0
+  void mix_index(float* phone, const float* f0_raw) {
+    if (f0_raw) mixer.set_voicing(f0_raw, f0_frames, opt.f0_mode == F0Mode::Rolling ? opt.block_samples / 160 : 0, f0_new_);
+    mixer.apply(phone, true, f0_raw != nullptr, *pool_);
+    ms_index = mixer.ms_last;
+  }
+  ExternalFeatures* ext_ = nullptr;
+  std::vector<float> features_, phone_;
   std::unique_ptr<Rmvpe> rmvpe_;
   std::unique_ptr<AstraTrack> astra_;  // instead of rmvpe_
   int f0_new_ = 0;                     // rolling: frames of the cache a new estimate overwrites

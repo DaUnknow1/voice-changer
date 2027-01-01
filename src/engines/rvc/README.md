@@ -36,6 +36,7 @@ RVC v2 の声質変換を、PyTorch や ONNX Runtime を使わずに実行する
 | `include/rvcn/backend_iface.h` | C API とバックエンドの間の内部インタフェース (公開 API ではない) |
 | `include/rvcn/dml/` | GPU バックエンド共通のグラフ記述 (`ir.hpp`)、各段をグラフとして組む部分 (`hubert_dml.hpp` など)、グラフを CPU で評価する参照実装 (`ref_exec.hpp`)、DirectML での実行 (`dml_backend.hpp`、`dml_single.hpp`) |
 | `include/rvcn/trt/`、`include/rvcn/metal/` | 同じグラフを TensorRT / Metal (MPSGraph) で実行する部分 |
+| `include/rvcn/ov/` | HuBERT のグラフを OpenVINO で Intel の NPU に載せる部分 (DirectML バックエンドから使う。OpenVINO は実行時に読み込む) |
 | `src/` | C API の実装。`rvcn_c.cpp` (低レベル API)、`rvcn_stream.cpp` (コア API と CPU バックエンド)、`rvcn_trt_plugin.cpp` (TensorRT)、`rvcn_directml_backend.cpp` (DirectML)、`rvcn_metal_backend.mm` (Metal)、`rvcn.map` (共有ライブラリが公開するシンボル) |
 | `tools/` | ビルド用のスクリプトと確認ツール (下の「確認ツール」) |
 | `docs/core_api.md` | コア API の仕様 |
@@ -47,7 +48,7 @@ RVC v2 の声質変換を、PyTorch や ONNX Runtime を使わずに実行する
 周波数変換・チャンクへの分割・SOLA・クロスフェードを中に含む。仕様は [`docs/core_api.md`](docs/core_api.md)
 (設定項目、`process` の意味論、遅延、スレッド規則、エラー、ABI の互換方針、最小の例)。
 
-- ABI の番号は `RVCN_ABI_VERSION` (現在 7)。
+- ABI の番号は `RVCN_ABI_VERSION` (現在 8)。
 - Rust からは `src/crates/rvcn` (`rvcn::Engine`) が同じ形で包んでいる。
 - **軽量化モード** (`rvcn_stream_config.lite_mode`。既定は `RVCN_LITE_MODE_ORIGINAL`): モード 1 (`RVCN_LITE_MODE_1`) は、つなぎのために
   保留する末尾 (`crossfade_sec + sola_sec`) のうち 10 ms だけをクロスフェードに使い、`crossfade_sec` の残りを右側の文脈としてだけ使う。
@@ -84,6 +85,8 @@ RVC v2 の声質変換を、PyTorch や ONNX Runtime を使わずに実行する
 - TensorRT は、生きているストリームと条件が同じなら、コンパイル済みの HuBERT / RMVPE を次のストリームでも使う
   (声のモデルの切り替えが速くなる。条件と使い方は `docs/core_api.md` の 4 節)。
 - DirectML は、HuBERT / RMVPE のグラフの部品を主記憶に持ち続けて、次のストリームの作成でファイルの読み直しを省く。
+- DirectML で使う GPU は `rvcn_stream_config.device` で選ぶ (一覧は `rvcn_backend_devices`)。
+- DirectML では、HuBERT だけを Intel の NPU で動かせる (`feature_device`。実験的で、既定はオフ。`docs/core_api.md` の 12 節)。
 
 ### 精度の選び方 (`precision`)
 
@@ -224,6 +227,7 @@ CPU バックエンドだけなら CMake でビルドできる。Metal バック
   `third_party/DirectX-Headers/LICENSE`、出どころとハッシュは同じフォルダの `README.txt`)。DirectML バックエンドのビルドにだけ使う。
   配布物にこのヘッダ由来のコードを含める場合は、MIT の表示を添える。
 - **DirectML**: `DirectML.dll` は Windows に付属のものを実行時に読み込む。同梱しない。
+- **OpenVINO** (Apache-2.0): NPU を使うときだけ、実行時に `openvino_c.dll` を読み込む。このフォルダには、そのコードもヘッダも含まない。
 - **TensorRT-RTX / CUDA**: NVIDIA の SDK。このリポジトリには含まない。`librvcn_trt.so` と一緒にランタイムライブラリを
   配る場合は、それぞれの SDK のライセンスの再配布条件に従う。
 - **モデルのファイル** (`hubert_base.pt`、`astraf0.pt`、`rmvpe.pt`、因果的 HuBERT の重み、声のモデル): 同梱しない。それぞれの配布元の条件に従う。

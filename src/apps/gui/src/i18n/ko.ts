@@ -80,6 +80,8 @@ export const ko: Dict = {
   backendUnavailable: "사용 불가",
   recommendedBackend: "이 컴퓨터의 권장 백엔드: {backend}",
   useRecommended: "{backend} 사용",
+  gpuAuto: "자동 ({name})",
+  gpuNotFound: "{name} (찾을 수 없음)",
   precision: "정밀도",
   threads: "CPU 스레드 수",
   preventSleep: "변환 중에는 컴퓨터가 절전 모드로 들어가지 않게 하기",
@@ -343,6 +345,9 @@ export const ko: Dict = {
   f0EstimatorHelp:
     "AstraF0는 처리가 가볍고 파일도 작습니다. RMVPE는 기존 방식이며, 선택할 때 파일 (약 180 MB)을 내려받습니다.",
   f0EstimatorPending: "{name}이(가) 준비될 때까지는 {other}(으)로 동작합니다.",
+  featureDevice: "음성 분석 (HuBERT)",
+  featureDeviceHelp:
+    "NPU가 음성 분석을 맡으면 GPU에 여유가 생깁니다 (게임 등에 쓸 수 있습니다). 음성 모델은 항상 GPU에서 동작합니다. NPU를 쓰면 처음 시작할 때와 청크 길이나 컨텍스트 길이를 바꾼 뒤 처음 시작할 때 시간이 더 걸립니다 (분석 모델을 NPU용으로 컴파일하기 때문입니다).",
   liteMode: "경량 모드",
   liteModeOriginal: "원본",
   liteMode1: "경량 모드 1",

@@ -201,8 +201,8 @@ Linux で `tensorrt` バックエンドを使うには、NVIDIA の GPU とド�
 
 ## GPU のキャッシュ
 
-GPU バックエンドのコンパイル結果 (TensorRT のプランと実行時キャッシュ) を `--cache-dir` (既定 `<data-dir>/cache`) に置く。
-DirectML と Metal は、このキャッシュを使わない。
+GPU バックエンドのコンパイル結果 (TensorRT のプランと実行時キャッシュ、NPU 向けにコンパイルした HuBERT) を `--cache-dir`
+(既定 `<data-dir>/cache`) に置く。DirectML そのものと Metal は、このキャッシュを使わない。
 
 - プランは構成ごとに別のファイルになる (モデル、チャンク長 / コンテキスト長、精度などが変わると別)。HuBERT と RMVPE のプランは
   声のモデルの間で共通で、モデルごとに持つのは残りの部分だけ。

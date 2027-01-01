@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 A real-time voice changer that uses AI. It runs on its own inference engine without Python or PyTorch, and
-each download is about 10 MB. It works on a CPU alone, and a GPU gives lower latency.
+each download is about 10 MB (about 57 MB on Windows, because it includes the OpenVINO runtime for Intel NPUs). It works on a CPU alone, and a GPU gives lower latency.
 
 v3 is a rewrite. It is not compatible with the settings, data or API of v2 and earlier.
 
@@ -87,7 +87,7 @@ Size of the file you download. For v1, these are the packages used in the measur
 
 | OS | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (no package; runs from source) | 8.4 MB |
 
@@ -150,6 +150,13 @@ when the processing time in "Performance" stays below the chunk length.
 Choose the backend in "More options" → "Advanced settings". Only the backends that the download supports are listed.
 
 - **Windows (DirectML)** and **macOS (Metal)** need no extra setup.
+- **Choosing the GPU on Windows**: with the DirectML backend, "GPU" in "Advanced settings" selects which GPU is used. "Automatic" uses
+  the first one.
+- **Intel NPU (Windows 11; experimental, off by default)**: with the DirectML backend, set "Speech analysis (HuBERT)" in "Advanced
+  settings" to "NPU" to run HuBERT on the NPU of an Intel Core Ultra processor. The voice model stays on the GPU. This needs an
+  up-to-date [Intel NPU driver](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html)
+  and the [Visual C++ 2015-2022 Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). The first start takes longer because
+  the model is compiled for the NPU. It has not been tested on real NPU hardware yet.
 - **DirectML on Windows 10** needs a newer `DirectML.dll` that you add yourself. The one that ships with Windows 10 is too old,
   and starting a conversion fails with `DMLCreateDevice1 failed`. Open [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) on NuGet, click
   "Download package", rename the downloaded `.nupkg` to `.zip`, extract it, and copy `bin\x64-win\DirectML.dll` into the folder

@@ -42,6 +42,8 @@ GPU
              https://www.nuget.org/packages/Microsoft.AI.DirectML で「Download package」を押し、
              取得した .nupkg の拡張子を .zip に変えて展開して、中の bin\x64-win\DirectML.dll を
              vcclient-server.exe と同じフォルダに置いてください。Windows 11 では要りません。
+             GPU が複数あるときは、「詳細設定」の「GPU」で使うものを選べます。
+             Intel Core Ultra の NPU も使えます (下の「NPU」)。
     macOS    Metal (Apple シリコン)
     Linux    TensorRT (NVIDIA の GPU)。NVIDIA のドライバに加えて、NVIDIA のライブラリ (TensorRT for RTX 1.7 と
              CUDA 12 のランタイム) が必要です。これらは NVIDIA の許諾の下で配布されているもので、
@@ -53,6 +55,20 @@ GPU
              OS に libtensorrt_rtx.so.1 と libcudart.so.12 が入っている場合は、取得しなくても使えます。
              NVIDIA のドライバが無い計算機では、取得しても TensorRT は使えません。
              取得したライブラリは「データ管理」の「GPU 用ライブラリ (NVIDIA)」で消せます。
+
+NPU (Windows、実験的)
+---------------------
+Intel Core Ultra の NPU で、音声の分析 (HuBERT) を行えます。ボイスモデルは GPU で動きます。初期設定ではオフです。
+「詳細設定」でバックエンドを DirectML にして、「音声の分析 (HuBERT)」を「NPU」にしてください。
+初回の開始には、モデルを NPU 向けにコンパイルするので時間がかかります。
+NPU のある実機では、まだ動作を確かめていません。
+要るもの:
+    - Windows 11 と、NPU のある Intel Core Ultra
+    - 最新の Intel NPU ドライバ
+      https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html
+    - Visual C++ 2015-2022 再頒布可能パッケージ (x64) の 14.42 以降。多くの PC には、もう入っています。
+      https://aka.ms/vs/17/release/vc_redist.x64.exe
+openvino フォルダは、このためのもの (OpenVINO、Apache License 2.0) です。NPU を使わないなら、消してもかまいません。
 
 動作条件
 --------
@@ -108,6 +124,8 @@ Choose the backend in "Advanced settings". The CPU alone works too.
              open https://www.nuget.org/packages/Microsoft.AI.DirectML, click "Download package",
              rename the downloaded .nupkg to .zip, extract it, and copy bin\x64-win\DirectML.dll
              into the folder that contains vcclient-server.exe. Windows 11 does not need this.
+             With more than one GPU, choose the one to use under "GPU" in "Advanced settings".
+             The NPU of an Intel Core Ultra can be used as well (see "NPU" below).
     macOS    Metal (Apple silicon)
     Linux    TensorRT (NVIDIA GPUs). Besides the NVIDIA driver it needs NVIDIA's
              libraries (TensorRT for RTX 1.7 and the CUDA 12 runtime). They are
@@ -126,6 +144,23 @@ Choose the backend in "Advanced settings". The CPU alone works too.
              cannot be used even after the download.
              The downloaded libraries can be removed under "Data management" ->
              "GPU libraries (NVIDIA)".
+
+NPU (Windows, experimental)
+---------------------------
+The NPU of an Intel Core Ultra processor can run the speech analysis (HuBERT); the
+voice model stays on the GPU. This is off by default. In "Advanced settings", choose
+the DirectML backend and set "Speech analysis (HuBERT)" to "NPU".
+The first start takes longer because the model is compiled for the NPU.
+It has not been tested on real NPU hardware yet.
+It needs:
+    - Windows 11 and an Intel Core Ultra processor with an NPU
+    - an up-to-date Intel NPU driver
+      https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html
+    - the Visual C++ 2015-2022 Redistributable (x64), 14.42 or later; most PCs
+      already have it
+      https://aka.ms/vs/17/release/vc_redist.x64.exe
+The folder openvino is for this (OpenVINO, Apache License 2.0). You can delete it if
+you do not use the NPU.
 
 Requirements
 ------------

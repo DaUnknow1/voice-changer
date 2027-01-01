@@ -80,6 +80,8 @@ export const ms: Dict = {
   backendUnavailable: "tidak tersedia",
   recommendedBackend: "Disyorkan pada mesin ini: {backend}",
   useRecommended: "Guna {backend}",
+  gpuAuto: "Automatik ({name})",
+  gpuNotFound: "{name} (tidak ditemui)",
   precision: "Kepersisan",
   threads: "Bebenang CPU",
   preventSleep: "Pastikan komputer terus berjaga semasa penukaran",
@@ -353,6 +355,9 @@ export const ms: Dict = {
   f0EstimatorHelp:
     "AstraF0 lebih ringan dan failnya lebih kecil. RMVPE ialah kaedah terdahulu; failnya (kira-kira 180 MB) dimuat turun apabila anda memilihnya.",
   f0EstimatorPending: "{other} digunakan sehingga {name} tersedia.",
+  featureDevice: "Analisis pertuturan (HuBERT)",
+  featureDeviceHelp:
+    "NPU boleh mengambil alih analisis pertuturan, jadi GPU mempunyai lebih banyak ruang (contohnya untuk permainan). Model suara sentiasa berjalan pada GPU. Permulaan pertama dengan NPU, dan yang pertama selepas panjang cebisan atau konteks diubah, mengambil masa lebih lama kerana model analisis dikompil untuknya.",
   liteMode: "Mod ringan",
   liteModeOriginal: "Asal",
   liteMode1: "Mod ringan 1",

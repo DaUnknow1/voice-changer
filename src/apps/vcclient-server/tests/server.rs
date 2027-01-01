@@ -2046,6 +2046,85 @@ async fn reset_storage_and_logs() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// `/info` の GPU の一覧と NPU の状態、GPU と「HuBERT を動かす場所」の設定 (受け付ける値、保存、再起動後)。
+/// エンジンは作らないので、モデルのファイルは要らない。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gpu_list_npu_status_and_their_settings() {
+    let none = PathBuf::from("no-such-folder");
+    let srv = Server::start("gpu", &none, ServerConfig::default()).await;
+    let (code, info) = http(srv.addr, "GET", "/api/v1/info", None).await;
+    assert_eq!(code, 200, "{info}");
+    for b in info["backends"].as_array().unwrap() {
+        let devices = b["devices"].as_array().unwrap_or_else(|| panic!("{b}"));
+        // 一覧を出すのは directml だけ
+        assert!(devices.is_empty() || b["name"] == "directml", "{b}");
+        for (i, d) in devices.iter().enumerate() {
+            assert_eq!(d["index"], i, "{d}");
+            assert!(!d["name"].as_str().unwrap().is_empty(), "{d}");
+            assert!(d["vendor_id"].is_u64() && d["memory_bytes"].is_u64(), "{d}");
+        }
+    }
+    let npu = &info["npu"];
+    assert!(npu["packaged"].is_boolean(), "{npu}");
+    assert_eq!(npu["name"].is_string(), npu["available"] == true, "{npu}");
+    assert_eq!(npu["reason"].is_null(), npu["available"] == true, "{npu}");
+    let defaults = &info["defaults"]["global"];
+    assert!(defaults["gpu_device"].is_null() && defaults["gpu_device_name"].is_null());
+    assert_eq!(defaults["feature_device"], "backend");
+
+    let (code, r) = http(
+        srv.addr,
+        "PATCH",
+        "/api/v1/settings",
+        Some(json!({"gpu_device": 1, "gpu_device_name": "GPU B", "feature_device": "npu"})),
+    )
+    .await;
+    assert_eq!(code, 200, "{r}");
+    assert_eq!(
+        r["applied"],
+        json!({"gpu_device": "rebuild", "gpu_device_name": "rebuild", "feature_device": "rebuild"})
+    );
+    for bad in [
+        json!({"gpu_device": -1}),
+        json!({"gpu_device": "0"}),
+        json!({"gpu_device_name": 1}),
+        json!({"gpu_device_name": "x".repeat(256)}),
+        json!({"feature_device": "gpu"}),
+        json!({"feature_device": null}),
+    ] {
+        let (code, r) = http(srv.addr, "PATCH", "/api/v1/settings", Some(bad.clone())).await;
+        assert_eq!(
+            (code, &r["error"]["code"]),
+            (400, &json!("invalid_argument")),
+            "{bad}"
+        );
+    }
+    srv.shutdown().await;
+    // 再起動後も残る。自動に戻すときは null
+    let srv = Server::open(data_dir("gpu"), &none, ServerConfig::default()).await;
+    let (_, r) = http(srv.addr, "GET", "/api/v1/settings", None).await;
+    let g = &r["settings"]["global"];
+    assert_eq!(
+        (
+            &g["gpu_device"],
+            &g["gpu_device_name"],
+            &g["feature_device"]
+        ),
+        (&json!(1), &json!("GPU B"), &json!("npu"))
+    );
+    let (code, r) = http(
+        srv.addr,
+        "PATCH",
+        "/api/v1/settings",
+        Some(json!({"gpu_device": null, "gpu_device_name": null})),
+    )
+    .await;
+    assert_eq!(code, 200, "{r}");
+    assert!(r["settings"]["global"]["gpu_device_name"].is_null(), "{r}");
+    srv.shutdown().await;
+    let _ = std::fs::remove_dir_all(data_dir("gpu"));
+}
+
 /// ポートの選び方: 既定のポートが使われていたら次の空きポートへ進み、`--port` で指定したポートは探さずにエラーにする。
 /// (本物の既定のポート 18888 には触らず、OS が選んだ番号を起点にして同じ処理を確かめる)
 #[tokio::test]

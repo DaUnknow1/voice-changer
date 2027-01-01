@@ -1,15 +1,21 @@
 //! GPU バックエンドのコンパイル結果 (キャッシュ) の掃除。
 //!
-//! いまファイルのキャッシュを持つのは TensorRT だけ (DirectML は持たない。Metal は OS が管理するシェーダキャッシュだけで、触らない)。
+//! いまファイルのキャッシュを持つのは TensorRT と、NPU で動かす HuBERT (OpenVINO) だけ (DirectML は持たない。Metal は OS が
+//! 管理するシェーダキャッシュだけで、触らない)。
 //! TensorRT のエンジンは、キャッシュディレクトリの直下に `<グラフ名>-<16 桁の 16 進>.plan` (コンパイル済みのプラン) と
 //! `<同じ名前>.rtcache` (実行時にコンパイルしたカーネル) を置く。16 進の部分は、モデルファイルの中身の指紋・長さ・精度・話者・
 //! TensorRT の版などのハッシュ (`f0` だけはグラフの構造と定数のハッシュ)。グラフ名は `hubert` / `rmvpe` (声のモデルによらない。長さごとに 1 つで、モデル間で共通)、`f0` / `synth` (声のモデルごと)。
 //! `single` と `rmvpe+f0` は、いまのエンジンは作らないが、古い版が残したファイルとして掃除の対象にする。
+//! OpenVINO は、NPU 向けにコンパイルした HuBERT を `openvino/<10 進の数字>.blob` に置く (推論窓の長さごとに 1 つ。名前は
+//! OpenVINO が決める。読み取り専用の属性が付くが、`remove_file` は Windows でもそのまま消せる)。
 //!
 //! 掃除の規則:
-//! - 対象は**キャッシュディレクトリの直下にある、上の命名規則に合う通常ファイルだけ** (シンボリックリンクはたどらない。
-//!   サブディレクトリや、名前の合わないファイルには触らない)。
+//! - 対象は**キャッシュディレクトリの直下と `openvino/` の直下にある、上の命名規則に合う通常ファイルだけ** (シンボリックリンクは
+//!   たどらない。ほかのサブディレクトリや、名前の合わないファイルには触らない)。
 //! - 「最後に使った時刻」はファイルの更新時刻 (mtime)。エンジンは、プランを読み込むたびに mtime を今にする (atime には頼らない)。
+//!   OpenVINO は読み込んでも変えないので、`.blob` ではコンパイルした時刻。
+//! - `.blob` を「使用中」にするのは、いまのエンジンがコンパイルしたものだけ (読み込んだだけのものは、どれか分からない)。動作中の
+//!   ものを消しても、消せないか、次に使うときにコンパイルし直すだけで済む。
 //! - 上限を超えたら、使用中でないものを古い順に消す。プランと rtcache は同じ名前の組で一緒に消す。
 //! - どのモデルが使ったかは、同じディレクトリの `cache_index.json` に記録する (モデル削除のときに、そのモデルだけが使っていた
 //!   ものを消すため)。この索引は手がかりで、失われても掃除は動く。
@@ -23,6 +29,8 @@ use std::{
 };
 
 const INDEX_FILE: &str = "cache_index.json";
+/// OpenVINO のコンパイル結果のサブディレクトリ。
+const OPENVINO_DIR: &str = "openvino";
 /// 書きかけの一時ファイル (`….tmp…`) は、これより古ければ残骸として消す。
 const STALE_TMP: Duration = Duration::from_secs(3600);
 
@@ -96,7 +104,14 @@ fn parse_name(file: &str) -> Option<(&str, bool)> {
     }
 }
 
+/// OpenVINO のコンパイル結果 (`<10 進の数字>.blob`) の組の名前。
+fn parse_blob(file: &str) -> Option<(&str, bool)> {
+    let stem = file.strip_suffix(".blob")?;
+    (!stem.is_empty() && stem.bytes().all(|b| b.is_ascii_digit())).then_some((stem, false))
+}
+
 struct File {
+    backend: &'static str,
     path: PathBuf,
     entry: String,
     tmp: bool,
@@ -104,15 +119,28 @@ struct File {
     modified: SystemTime,
 }
 
-/// ディレクトリ直下の、命名規則に合う通常ファイル。
+/// 命名規則に合う通常ファイル (キャッシュディレクトリの直下と、`openvino/` の直下)。
 fn scan(dir: &Path) -> Vec<File> {
+    let mut out = scan_dir(dir, "tensorrt", parse_name);
+    let sub = dir.join(OPENVINO_DIR);
+    if std::fs::symlink_metadata(&sub).is_ok_and(|m| m.is_dir()) {
+        out.extend(scan_dir(&sub, "openvino", parse_blob));
+    }
+    out
+}
+
+fn scan_dir(
+    dir: &Path,
+    backend: &'static str,
+    parse: fn(&str) -> Option<(&str, bool)>,
+) -> Vec<File> {
     let mut out = Vec::new();
     let Ok(rd) = std::fs::read_dir(dir) else {
         return out;
     };
     for e in rd.flatten() {
         let name = e.file_name();
-        let Some((entry, tmp)) = name.to_str().and_then(parse_name) else {
+        let Some((entry, tmp)) = name.to_str().and_then(parse) else {
             continue;
         };
         // symlink_metadata: リンクはたどらない。通常ファイルだけ
@@ -123,6 +151,7 @@ fn scan(dir: &Path) -> Vec<File> {
             continue;
         }
         out.push(File {
+            backend,
             path: e.path(),
             entry: entry.to_string(),
             tmp,
@@ -174,7 +203,7 @@ fn entries(dir: &Path, in_use: &HashSet<String>, index: &Index) -> Vec<(CacheEnt
                         .map(|m| m.iter().cloned().collect())
                         .unwrap_or_default(),
                     name: f.entry.clone(),
-                    backend: "tensorrt",
+                    backend: f.backend,
                     bytes: 0,
                     last_used: 0,
                 },
@@ -192,9 +221,13 @@ fn remove(list: Vec<(CacheEntry, Vec<PathBuf>)>, dir: &Path) -> Removed {
     let mut removed = Removed::default();
     let mut index = load_index(dir);
     for (e, paths) in list {
-        for p in paths {
+        for p in &paths {
             // 消せなくても (ほかのプロセスが先に消した等) 続ける
             let _ = std::fs::remove_file(p);
+        }
+        // 残っている (Windows では、エンジンが開いている .blob は消せないことがある): 消したことにしない
+        if paths.iter().any(|p| p.exists()) {
+            continue;
         }
         index.models.remove(&e.name);
         removed.bytes += e.bytes;
@@ -240,20 +273,19 @@ pub fn snapshot(dir: &Path) -> Snapshot {
 }
 
 /// `before` のあとで作られた / 更新時刻が変わった (= エンジンが書いた、または読み込んで時刻を更新した) 組を返し、
-/// `model` が使ったものとして索引に記録する。時計の比較ではなく前後の差で見る (直前の構築で書かれたものを巻き込まない)。
+/// `model` が使ったものとして索引に記録する (`.blob` は声のモデルによらないので記録しない)。時計の比較ではなく前後の差で見る (直前の構築で書かれたものを巻き込まない)。
 pub fn mark_used(dir: &Path, before: &Snapshot, model: &str) -> HashSet<String> {
-    let used: HashSet<String> = scan(dir)
+    let used: Vec<File> = scan(dir)
         .into_iter()
         .filter(|f| !f.tmp && before.0.get(&f.path) != Some(&f.modified))
-        .map(|f| f.entry)
         .collect();
     if !used.is_empty() {
         let mut index = load_index(dir);
         let mut changed = false;
-        for e in &used {
+        for f in used.iter().filter(|f| f.backend == "tensorrt") {
             changed |= index
                 .models
-                .entry(e.clone())
+                .entry(f.entry.clone())
                 .or_default()
                 .insert(model.to_string());
         }
@@ -261,7 +293,7 @@ pub fn mark_used(dir: &Path, before: &Snapshot, model: &str) -> HashSet<String> 
             save_index(dir, &index);
         }
     }
-    used
+    used.into_iter().map(|f| f.entry).collect()
 }
 
 /// 上限に収まるまで、使用中でない組を古い順に消す。古い一時ファイルの残骸も消す。
@@ -298,7 +330,7 @@ pub fn clear(dir: &Path, in_use: &HashSet<String>) -> Removed {
     remove(list, dir)
 }
 
-/// 初期化用: このディレクトリの直下にある、このプログラムのファイルすべて (命名規則に合う通常ファイルと書きかけ、索引と
+/// 初期化用: このディレクトリにある、このプログラムのファイルすべて (命名規則に合う通常ファイルと書きかけ、索引と
 /// その書きかけ) と、組の数。使用中かどうかは見ない (呼び出し側が、先にエンジンを放しておく)。
 pub fn own_files(dir: &Path) -> (Vec<(PathBuf, u64)>, u64) {
     let scanned = scan(dir);
@@ -468,6 +500,58 @@ mod tests {
             clear(&d, &HashSet::new()).entries,
             ["single-bbbbbbbbbbbbbbbb"]
         );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// NPU 向けにコンパイルした HuBERT (`openvino/<数字>.blob`) も数えて、上限と手動の掃除で消す。
+    #[test]
+    fn compiled_npu_models_are_part_of_the_cache() {
+        let d = dir("openvino");
+        std::fs::create_dir(d.join("openvino")).unwrap();
+        // OpenVINO は読み取り専用で書く
+        let blob = |name: &str, age_secs: u64| {
+            put(&d, name, 1000, age_secs);
+            let mut p = std::fs::metadata(d.join(name)).unwrap().permissions();
+            p.set_readonly(true);
+            std::fs::set_permissions(d.join(name), p).unwrap();
+        };
+        blob("openvino/111.blob", 300);
+        blob("openvino/222.blob", 100);
+        put(&d, "synth-aaaaaaaaaaaaaaaa.plan", 1000, 200);
+        // 対象外: 名前が違うもの、キャッシュディレクトリの直下の .blob
+        put(&d, "openvino/33x.blob", 10, 900);
+        put(&d, "openvino/synth-bbbbbbbbbbbbbbbb.plan", 10, 900);
+        put(&d, "444.blob", 10, 900);
+        let before = snapshot(&d);
+        blob("openvino/555.blob", 0);
+        // いま作られたものは使用中。声のモデルとは結び付けない
+        let in_use = mark_used(&d, &before, "m1");
+        assert_eq!(in_use, ["555".to_string()].into());
+        let i = info(&d, 0, &in_use);
+        assert_eq!((i.total_bytes, i.in_use_bytes), (4000, 1000));
+        assert_eq!(
+            i.backends["openvino"],
+            BackendUsage {
+                bytes: 3000,
+                entries: 3
+            }
+        );
+        let e = i.entries.iter().find(|e| e.name == "555").unwrap();
+        assert!(e.backend == "openvino" && e.in_use && e.models.is_empty());
+        assert!(remove_model(&d, "m1", &HashSet::new()).entries.is_empty());
+        // 古い順: 111 → synth
+        assert_eq!(
+            enforce(&d, 2000, &in_use).entries,
+            ["111", "synth-aaaaaaaaaaaaaaaa"]
+        );
+        assert_eq!(clear(&d, &in_use).entries, ["222"]);
+        assert_eq!(own_files(&d).1, 1);
+        assert_eq!(clear(&d, &HashSet::new()).entries, ["555"]);
+        assert_eq!(
+            names(&d.join("openvino")),
+            ["33x.blob", "synth-bbbbbbbbbbbbbbbb.plan"]
+        );
+        assert!(d.join("444.blob").is_file());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

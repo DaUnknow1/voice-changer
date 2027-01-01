@@ -132,8 +132,12 @@ pub struct GlobalSettings {
     pub threads: u32,
     /// スレッドを固定する論理 CPU (空なら固定しない)。 [作り直し]
     pub cpu_affinity: Vec<u32>,
-    /// GPU の番号 (null: 既定)。 [作り直し]
+    /// GPU の番号 (null: 自動 = 先頭の GPU)。 [作り直し]
     pub gpu_device: Option<u32>,
+    /// 選んだ GPU の名前。番号は起動のたびに変わりうるので、名前があれば名前を優先する (null: 番号のまま使う)。 [作り直し]
+    pub gpu_device_name: Option<String>,
+    /// HuBERT (特徴抽出) を動かす場所: "backend" (GPU) / "npu" (Intel の NPU)。directml のときだけ効く。 [作り直し]
+    pub feature_device: String,
     /// 軽量化モード: "original" / "lite1" / "lite2" [作り直し]
     /// lite1 はクロスフェードを 10 ms にし、crossfade_sec の残りを右側の文脈としてだけ使う (遅延は同じ)。
     /// lite2 は lite1 に加えて、HuBERT を因果的 HuBERT に置き換える (因果的 HuBERT のファイルは、選んだときに自動で取得する。CPU バックエンドだけ。GPU バックエンドでは lite1 と同じ動作)。
@@ -196,6 +200,8 @@ impl Default for GlobalSettings {
             threads: 4,
             cpu_affinity: Vec::new(),
             gpu_device: None,
+            gpu_device_name: None,
+            feature_device: "backend".into(),
             lite_mode: "original".into(),
             crossfade_cs: 5,
             sola_cs: 1,
@@ -315,6 +321,14 @@ impl GlobalSettings {
         if rvcn::LiteMode::from_name(&self.lite_mode).is_none() {
             return Err(ServerCoreError::invalid(
                 "lite_mode must be original, lite1 or lite2",
+            ));
+        }
+        if self.gpu_device_name.as_ref().is_some_and(|n| n.len() > 255) {
+            return Err(ServerCoreError::invalid("gpu_device_name is too long"));
+        }
+        if rvcn::FeatureDevice::from_name(&self.feature_device).is_none() {
+            return Err(ServerCoreError::invalid(
+                "feature_device must be backend or npu",
             ));
         }
         if self.threads < 1 || self.threads > 64 {
@@ -522,6 +536,23 @@ mod tests {
                 ..Default::default()
             }
             .validate(None)
+            .is_err()
+        );
+        // GPU と NPU の指定が無い、前の版の設定ファイルも読める。どちらの項目もエンジンを作り直す
+        let old: GlobalSettings = serde_json::from_value(json!({"gpu_device": 1})).unwrap();
+        assert_eq!(
+            (old.gpu_device, old.gpu_device_name, old.feature_device),
+            (Some(1), None, "backend".to_string())
+        );
+        for key in ["gpu_device", "gpu_device_name", "feature_device"] {
+            assert_eq!(GlobalSettings::effect(key), Effect::Rebuild);
+        }
+        assert!(
+            GlobalSettings {
+                feature_device: "gpu".into(),
+                ..Default::default()
+            }
+            .validate()
             .is_err()
         );
         assert!(

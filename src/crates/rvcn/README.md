@@ -1,6 +1,6 @@
 # rvcn (Rust ラッパー)
 
-`src/engines/rvc` の**コア API** (`rvcn.h` の `rvcn_stream_*`、ABI 7) の薄い安全なラッパー。CPU / TensorRT / DirectML / Metal を
+`src/engines/rvc` の**コア API** (`rvcn.h` の `rvcn_stream_*`、ABI 8) の薄い安全なラッパー。CPU / TensorRT / DirectML / Metal を
 同じ型で扱う。
 
 用語: **コア API** = 変換エンジンの層 (C の `rvcn_stream_*` と、それと同じ形のこの crate。範囲は変換だけ)。
@@ -39,6 +39,8 @@ engine.set_sample_rates(Some(44100), None)?;     // レートの変更 (モデ�
 engine.reset()?;                                 // 過去の音声に依存する状態を消す
 engine.times(); engine.index_ms(); engine.resample_ms();   // 直近のチャンクの時間 (ms)
 rvcn::backends();                                // Vec<BackendStatus>: バックエンドごとに使えるか・使えない理由
+rvcn::backend_devices(rvcn::Backend::DirectMl);  // Vec<DeviceInfo>: GPU の番号 (Config::device)・名前・メモリ (DirectML だけ。ほかは空)
+rvcn::npu_status();                              // NpuStatus: HuBERT を NPU で動かせるか (Config::feature_device)・使えない理由
 rvcn::probe_model("model.pth".as_ref())?;        // sample_rate / has_f0 / n_speakers (重みは読まない)
 rvcn::probe_index("added.index".as_ref())?;      // vectors / lists / nprobe / memory_bytes (ベクトルは読まない。使えないファイルは Err)
 ```

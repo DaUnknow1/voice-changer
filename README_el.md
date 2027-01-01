@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 Πρόγραμμα αλλαγής φωνής σε πραγματικό χρόνο με χρήση τεχνητής νοημοσύνης. Εκτελείται με δική του μηχανή συμπερασμού, χωρίς
-Python ή PyTorch, και κάθε πακέτο λήψης είναι περίπου 10 MB. Λειτουργεί και μόνο με CPU, ενώ με GPU η καθυστέρηση είναι μικρότερη.
+Python ή PyTorch, και κάθε πακέτο λήψης είναι περίπου 10 MB (περίπου 57 MB για τα Windows, επειδή περιλαμβάνει το runtime OpenVINO για τις NPU της Intel). Λειτουργεί και μόνο με CPU, ενώ με GPU η καθυστέρηση είναι μικρότερη.
 
 Η v3 γράφτηκε από την αρχή. Δεν είναι συμβατή με τις ρυθμίσεις, τα δεδομένα ή το API της v2 και των παλαιότερων εκδόσεων.
 
@@ -90,7 +90,7 @@ F0, τη σύνθεση, το crossfade και τη μετατροπή ρυθμ�
 
 | OS | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (χωρίς πακέτο· εκτελείται από τον πηγαίο κώδικα) | 8.4 MB |
 
@@ -157,6 +157,13 @@ Hugging Face και το GitHub στην πρώτη εκκίνηση. Η πρό�
 το πακέτο που κατεβάσατε.
 
 - Τα **Windows (DirectML)** και το **macOS (Metal)** δεν χρειάζονται επιπλέον προετοιμασία.
+- **Επιλογή GPU στα Windows**: με το backend DirectML, το «GPU» στις «Ρυθμίσεις για προχωρημένους» ορίζει ποια GPU χρησιμοποιείται. Το
+  «Αυτόματα» χρησιμοποιεί την πρώτη.
+- **NPU της Intel (Windows 11· πειραματικό, ανενεργό από προεπιλογή)**: με το backend DirectML, ορίστε το «Ανάλυση ομιλίας (HuBERT)» στις
+  «Ρυθμίσεις για προχωρημένους» σε «NPU», για να εκτελείται το HuBERT στην NPU ενός επεξεργαστή Intel Core Ultra. Το μοντέλο φωνής μένει
+  στην GPU. Χρειάζεται ενημερωμένο [πρόγραμμα οδήγησης Intel NPU](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html)
+  και το [Visual C++ 2015-2022 Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). Η πρώτη εκκίνηση διαρκεί περισσότερο,
+  επειδή το μοντέλο μεταγλωττίζεται για την NPU. Δεν έχει δοκιμαστεί ακόμη σε πραγματικό υλικό NPU.
 - **Το DirectML στα Windows 10** χρειάζεται νεότερο `DirectML.dll`, που πρέπει να προσθέσετε εσείς. Αυτό που συνοδεύει τα Windows 10 είναι πολύ παλιό,
   και η έναρξη της μετατροπής αποτυγχάνει με `DMLCreateDevice1 failed`. Ανοίξτε το [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) στο NuGet, πατήστε
   «Download package», μετονομάστε το αρχείο `.nupkg` που κατεβάσατε σε `.zip`, αποσυμπιέστε το και αντιγράψτε το `bin\x64-win\DirectML.dll` στον φάκελο

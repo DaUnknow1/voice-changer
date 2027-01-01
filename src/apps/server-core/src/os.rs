@@ -41,11 +41,15 @@ pub fn cpu_summary() -> String {
     format!("{model} ({cores} logical cores)")
 }
 
-/// GPU の名前 (取得できる範囲: Linux の NVIDIA ドライバが出す情報だけ。ほかは None)。
+/// GPU の名前 (取得できる範囲: Windows では DirectML で使える GPU、Linux では NVIDIA ドライバが出す情報。ほかは None)。
 pub fn gpu_summary() -> Option<String> {
-    let mut names = Vec::new();
+    let mut names: Vec<String> = rvcn::backend_devices(rvcn::Backend::DirectMl)
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
     for e in std::fs::read_dir("/proc/driver/nvidia/gpus")
-        .ok()?
+        .into_iter()
+        .flatten()
         .flatten()
     {
         if let Ok(t) = std::fs::read_to_string(e.path().join("information"))

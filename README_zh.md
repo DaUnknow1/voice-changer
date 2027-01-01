@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 使用 AI 的实时变声器。它运行在自研的推理引擎上，不需要 Python 或 PyTorch，
-每个下载包约 10 MB。仅用 CPU 即可运行，使用 GPU 时延迟更低。
+每个下载包约 10 MB (Windows 版包含用于 Intel NPU 的 OpenVINO 运行时，约 57 MB)。仅用 CPU 即可运行，使用 GPU 时延迟更低。
 
 v3 是重写的版本，与 v2 及更早版本的设置、数据和 API 不兼容。
 
@@ -86,7 +86,7 @@ v3 是重写的版本，与 v2 及更早版本的设置、数据和 API 不兼�
 
 | OS | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (无软件包，从源码运行) | 8.4 MB |
 
@@ -149,6 +149,11 @@ v3 是重写的版本，与 v2 及更早版本的设置、数据和 API 不兼�
 在“更多选项”→“高级设置”中选择后端。只会列出该下载包支持的后端。
 
 - **Windows (DirectML)** 和 **macOS (Metal)** 无需额外准备。
+- **在 Windows 上选择 GPU**：后端为 DirectML 时，可在“高级设置”的“GPU”中选择要使用的 GPU。“自动”使用第一个 GPU。
+- **Intel NPU (Windows 11，实验性，默认关闭)**：后端为 DirectML 时，将“高级设置”中的“语音分析 (HuBERT)”设为“NPU”，即可在 Intel Core Ultra
+  的 NPU 上运行 HuBERT。语音模型仍在 GPU 上运行。需要最新的 [Intel NPU 驱动程序](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html)和
+  [Visual C++ 2015-2022 可再发行程序包 (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe)。首次启动时要为 NPU 编译模型，因此需要更长时间。
+  尚未在真实的 NPU 硬件上测试过。
 - **在 Windows 10 上使用 DirectML** 时，需要自行放入较新的 `DirectML.dll`。Windows 10 自带的版本过旧，
   直接开始转换会出现 `DMLCreateDevice1 failed` 错误。请打开 NuGet 上的 [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML)，点击
   “Download package”，把下载的 `.nupkg` 的扩展名改为 `.zip` 并解压，然后把其中的 `bin\x64-win\DirectML.dll` 复制到

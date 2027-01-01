@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 Программа для изменения голоса в реальном времени с помощью ИИ. Она работает на собственном движке инференса, без Python
-и PyTorch, а каждый дистрибутив занимает около 10 MB. Достаточно одного CPU, а с GPU задержка меньше.
+и PyTorch, а каждый дистрибутив занимает около 10 MB (для Windows — около 57 MB, так как в него входит среда выполнения OpenVINO для NPU Intel). Достаточно одного CPU, а с GPU задержка меньше.
 
 v3 написана заново. Она несовместима с настройками, данными и API версии v2 и более ранних.
 
@@ -88,7 +88,7 @@ v3 написана заново. Она несовместима с настр�
 
 | OS | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (пакета нет; запуск из исходного кода) | 8.4 MB |
 
@@ -152,6 +152,13 @@ v3 написана заново. Она несовместима с настр�
 Выберите бэкенд в меню «Ещё» → «Расширенные настройки». В списке есть только бэкенды, которые поддерживает данный дистрибутив.
 
 - **Windows (DirectML)** и **macOS (Metal)** не требуют дополнительной подготовки.
+- **Выбор GPU в Windows**: с бэкендом DirectML в пункте «GPU» в «Расширенных настройках» можно выбрать, какой GPU использовать.
+  «Автоматически» означает первый GPU.
+- **NPU Intel (Windows 11; экспериментально, по умолчанию выключено)**: с бэкендом DirectML установите «Анализ речи (HuBERT)» в «Расширенных
+  настройках» в значение «NPU», чтобы HuBERT работал на NPU процессора Intel Core Ultra. Голосовая модель остаётся на GPU. Нужны
+  актуальный [драйвер Intel NPU](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html)
+  и [распространяемый пакет Visual C++ 2015-2022 (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). Первый запуск длится дольше: модель
+  компилируется для NPU. На реальном оборудовании с NPU это ещё не проверялось.
 - **Для DirectML в Windows 10** нужна более новая `DirectML.dll`, которую нужно добавить самостоятельно. Версия из состава Windows 10 слишком старая,
   и запуск преобразования завершается ошибкой `DMLCreateDevice1 failed`. Откройте [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) на NuGet, нажмите
   «Download package», переименуйте скачанный файл `.nupkg` в `.zip`, распакуйте его и скопируйте `bin\x64-win\DirectML.dll` в папку,

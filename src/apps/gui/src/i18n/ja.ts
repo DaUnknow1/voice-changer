@@ -80,6 +80,8 @@ export const ja: Dict = {
   backendUnavailable: "使用不可",
   recommendedBackend: "この PC でのおすすめ: {backend}",
   useRecommended: "{backend} を使う",
+  gpuAuto: "自動 ({name})",
+  gpuNotFound: "{name} (見つかりません)",
   precision: "精度",
   threads: "CPU スレッド数",
   preventSleep: "変換中はスリープさせない",
@@ -343,6 +345,9 @@ export const ja: Dict = {
   f0EstimatorHelp:
     "AstraF0 は処理が軽く、ファイルも小さい方式です。RMVPE は従来の方式で、選んだときにファイル (約 180 MB) を取得します。",
   f0EstimatorPending: "{name} を用意できるまでは、{other} で動作します。",
+  featureDevice: "音声の分析 (HuBERT)",
+  featureDeviceHelp:
+    "NPU を選ぶと、音声の分析を NPU で行うので、GPU に余裕ができます (ゲームなどに使えます)。ボイスモデルは常に GPU で動きます。NPU での初回の開始と、チャンク長やコンテキスト長を変えたあとの初回の開始には時間がかかります (分析用のモデルを NPU 向けにコンパイルするため)。",
   liteMode: "軽量化モード",
   liteModeOriginal: "オリジナル",
   liteMode1: "軽量化モード 1",

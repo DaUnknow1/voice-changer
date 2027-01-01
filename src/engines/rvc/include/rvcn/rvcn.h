@@ -38,7 +38,7 @@ extern "C" {
 /* ABI version of this header; rvcn_abi_version() returns the one the library was built with.  It is raised by 1 with
  * every change after which existing callers no longer work as they are (see docs/core_api.md).  A binding compares
  * the two and refuses a library with a different version. */
-#define RVCN_ABI_VERSION 7
+#define RVCN_ABI_VERSION 8
 
 /* RVCN_ERR_UNSUPPORTED: the backend is not part of this build / cannot be loaded on this machine, or the operation
  * needs the stream to be created again (e.g. speaker change on a GPU backend). */
@@ -159,6 +159,13 @@ enum { RVCN_MIN_SAMPLE_RATE = 8000, RVCN_MAX_SAMPLE_RATE = 192000 };
  *           (rvcn_stream_info.causal_hubert tells which one runs). */
 enum { RVCN_LITE_MODE_ORIGINAL = 0, RVCN_LITE_MODE_1 = 1, RVCN_LITE_MODE_2 = 2 };
 
+/* Where the feature model (HuBERT) runs.
+ * BACKEND: with the rest, on the device of the backend.
+ * NPU    : on the NPU of an Intel Core Ultra processor, through OpenVINO (fp16).  The voice model stays on the GPU, and
+ *          AstraF0 runs on the CPU while the NPU works.  Creating a stream compiles the model for the NPU, which takes
+ *          long the first time; the result is kept in the `openvino` folder of cache_dir. */
+enum { RVCN_FEATURE_DEVICE_BACKEND = 0, RVCN_FEATURE_DEVICE_NPU = 1 };
+
 typedef struct rvcn_stream rvcn_stream;
 
 /* Settings.  "live": can be changed on a running stream with the setter named; "create": fixed at creation, create a
@@ -210,6 +217,10 @@ typedef struct rvcn_stream_config {
   const char* causal_hubert_path; /* create.  Causal HuBERT file (made by tools/make_causal_hubert.py); required by
                               lite_mode 2 on the CPU backend, which then does not read hubert_path (it must
                               still be given).  Not used otherwise (may be NULL). */
+  int32_t feature_device;  /* create.  RVCN_FEATURE_DEVICE_* (default BACKEND).  NPU: DirectML backend only, other backends
+                              return RVCN_ERR_UNSUPPORTED */
+  const char* openvino_dir; /* create.  Folder of openvino_c.dll, read for RVCN_FEATURE_DEVICE_NPU only; NULL = the
+                              folder "openvino" next to the executable */
 } rvcn_stream_config;
 
 typedef struct rvcn_stream_info {
@@ -240,6 +251,7 @@ typedef struct rvcn_stream_info {
   int32_t lite_mode;         /* as configured */
   double join_crossfade_sec; /* length of the crossfade actually applied (crossfade_sec unless lite_mode shortens it) */
   int32_t causal_hubert;     /* 1: the features come from the causal HuBERT (lite_mode 2 on the CPU backend) */
+  int32_t feature_device;    /* RVCN_FEATURE_DEVICE_*: where HuBERT runs */
 } rvcn_stream_info;
 
 /* Sample counters since creation / the last reset.  Input counters are at in_sample_rate, output counters at
@@ -379,6 +391,24 @@ RVCN_API int rvcn_probe_model(const char* synth_path, rvcn_model_info* info);
  * or the run-time library could not be loaded).  It may load the backend library but creates no device. */
 RVCN_API const char* rvcn_backend_name(int32_t backend);
 RVCN_API int rvcn_backend_status(int32_t backend, char* reason, size_t reason_size);
+
+/* The GPUs a backend can run on, in the order of rvcn_stream_config.device (DirectML: the hardware adapters in DXGI
+ * order, without the copies that virtual display drivers add; that order can change when a GPU or a monitor is added or removed, so a caller that stores a choice should
+ * store the name too).  Writes at most `capacity` entries and returns the number of GPUs, which may be larger; 0 for
+ * the backends that do not list them; a negative RVCN_ERR_* on failure.  Creates no device. */
+typedef struct rvcn_device_info {
+  char name[256];           /* UTF-8 */
+  uint32_t vendor_id;       /* PCI vendor: 0x8086 Intel, 0x10de NVIDIA, 0x1002 AMD */
+  uint32_t device_id;
+  uint64_t dedicated_bytes; /* video memory of its own (small for a GPU inside the CPU) */
+  uint64_t shared_bytes;    /* main memory it may use */
+} rvcn_device_info;
+RVCN_API int rvcn_backend_devices(int32_t backend, rvcn_device_info* out, int32_t capacity);
+
+/* Can RVCN_FEATURE_DEVICE_NPU be used on this machine?  1: yes (`name` holds the name of the NPU).  0: OpenVINO is
+ * there, but no usable NPU (`reason`).  RVCN_ERR_UNSUPPORTED: no OpenVINO (not part of this build, or not in
+ * openvino_dir; `reason`).  openvino_dir as in rvcn_stream_config.  The first call loads OpenVINO (up to a second or so). */
+RVCN_API int rvcn_npu_status(const char* openvino_dir, char* name, size_t name_size, char* reason, size_t reason_size);
 
 #ifdef __cplusplus
 }

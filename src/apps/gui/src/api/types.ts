@@ -27,6 +27,8 @@ export interface ModelSettings {
 }
 
 export type F0Estimator = "astraf0" | "rmvpe";
+/** 音声の分析 (HuBERT) の実行先: backend = バックエンドと同じ (GPU)、npu = Intel の NPU (directml のときだけ効く)。 */
+export type FeatureDevice = "backend" | "npu";
 export type LiteMode = "original" | "lite1" | "lite2";
 /** 軽量化モード 2 を選べるか。選べないのは、サーバの起動時に場所を明示した因果的 HuBERT のファイルが無いときだけ。 */
 export type LiteModeStatus = {
@@ -43,7 +45,12 @@ export interface GlobalSettings {
   f0_estimator?: F0Estimator;
   threads: number;
   cpu_affinity: number[];
+  /** 使う GPU の番号 (BackendInfo.devices の index。null: 自動 = 先頭)。 */
   gpu_device: number | null;
+  /** 選んだ GPU の名前。番号は起動のたびに変わりうるので、名前を優先する。古いサーバには無い。 */
+  gpu_device_name?: string | null;
+  /** 音声の分析 (HuBERT) の実行先。古いサーバには無い。 */
+  feature_device?: FeatureDevice;
   /** 軽量化モード。古いサーバには無い (無ければ "original" として扱う)。 */
   lite_mode?: LiteMode;
   crossfade_sec: number;
@@ -143,6 +150,8 @@ export interface EngineStatus {
   chunk_sec: number;
   /** 特徴を因果的 HuBERT で計算しているか (軽量化モード 2 + CPU バックエンド + ContentVec のモデル)。古いサーバには無い。 */
   causal_hubert?: boolean;
+  /** 音声の分析 (HuBERT) を実際に行っているところ。古いサーバには無い。 */
+  feature_device?: FeatureDevice;
   /** 音高の推定に使っているもの (F0 なしのモデルでは null)。古いサーバには無い。 */
   f0_estimator?: F0Estimator | null;
   index: {
@@ -311,11 +320,30 @@ export interface GpuRuntimeInfo {
   path: string | null;
 }
 
+export interface GpuDevice {
+  index: number;
+  name: string;
+  /** PCI のベンダ ID (0x8086 Intel、0x10de NVIDIA、0x1002 AMD)。 */
+  vendor_id: number;
+  /** 専用のビデオメモリ。内蔵 GPU では小さい値になる。 */
+  memory_bytes: number;
+}
+
 export interface BackendInfo {
   name: BackendName;
   available: boolean;
   /** この配布物に入っているか。false のものは選択肢に出さない (古いサーバには無い = 入っている扱い)。 */
   packaged?: boolean;
+  reason: string | null;
+  /** 選べる GPU (列挙しないバックエンドでは空)。古いサーバには無い。 */
+  devices?: GpuDevice[];
+}
+
+/** NPU を使えるか。packaged: 必要なライブラリ (OpenVINO) がこの配布物に入っているか。 */
+export interface NpuInfo {
+  available: boolean;
+  packaged: boolean;
+  name: string | null;
   reason: string | null;
 }
 
@@ -335,6 +363,8 @@ export interface Info {
   shared_models: { hubert: boolean; rmvpe: boolean; astraf0?: boolean };
   /** 軽量化モード 2 を選べるか (選べないのは、場所を明示した因果的 HuBERT のファイルが無いときだけ) と、選べない理由。古いサーバには無い。 */
   lite2?: LiteModeStatus;
+  /** 古いサーバには無い。 */
+  npu?: NpuInfo;
   max_upload_bytes: number;
   max_index_bytes: number;
   max_icon_bytes: number;

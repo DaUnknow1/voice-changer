@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 AI を用いたリアルタイムのボイスチェンジャーです。Python や PyTorch を使わない独自の推論エンジンで動き、
-配布物は 10 MB 前後です。CPU だけでも動き、GPU があればさらに短い遅延で変換できます。
+配布物は 10 MB 前後です (Windows 版は、Intel の NPU 用に OpenVINO のランタイムを含むので約 57 MB)。CPU だけでも動き、GPU があればさらに短い遅延で変換できます。
 
 v3 は作り直した版です。v2 までの設定、データ、API との互換はありません。
 
@@ -84,7 +84,7 @@ Applio で学習したモデルのうち、特徴抽出に中国語・日本語�
 
 | OS | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (配布物なし。ソースから動かす) | 8.4 MB |
 
@@ -146,6 +146,11 @@ Applio で学習したモデルのうち、特徴抽出に中国語・日本語�
 「詳細メニュー」→「詳細設定」でバックエンドを選びます。その配布物で使えるものだけが出ます。
 
 - **Windows (DirectML)** と **macOS (Metal)** は、追加の準備は要りません。
+- **Windows で使う GPU を選ぶ**: バックエンドが DirectML のとき、「詳細設定」の「GPU」で選べます。「自動」は最初の GPU を使います。
+- **Intel の NPU (Windows 11。実験的。初期設定ではオフ)**: バックエンドが DirectML のとき、「詳細設定」の「音声の分析 (HuBERT)」を「NPU」に
+  すると、HuBERT を Intel Core Ultra の NPU で動かします。ボイスモデルは GPU で動きます。最新の [Intel の NPU ドライバ](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html)と
+  [Visual C++ 2015-2022 再頒布可能パッケージ (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe)が必要です。初回の開始には、モデルを NPU 向けに
+  コンパイルするので時間がかかります。NPU のある実機では、まだ動作を確かめていません。
 - **Windows 10 で DirectML を使う**には、新しい `DirectML.dll` を自分で置く必要があります。Windows 10 に付属のものは古く、
   そのままでは変換を始めると `DMLCreateDevice1 failed` というエラーになります。NuGet の [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) で
   「Download package」を押し、取得した `.nupkg` の拡張子を `.zip` に変えて展開して、中の `bin\x64-win\DirectML.dll` を

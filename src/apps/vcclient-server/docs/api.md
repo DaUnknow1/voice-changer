@@ -56,13 +56,24 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 
 ### `GET /api/v1/info`
 `{"name", "version", "api": "v1", "os": "linux"|"windows"|"macos", "arch": "x86_64"|"aarch64", "default_backend": "cpu"|"metal",
-"recommended_backend": "...", "priority": {"process": "normal"|"high", "process_mode": "auto"|"normal"|"high", "conversion_thread": "..."}, "backends": [{"name": "cpu"|"tensorrt"|"directml"|"metal", "available": bool, "packaged": bool (この配布物に入っているか。false は画面の選択肢に出さない), "reason": "使えない理由"}],
+"recommended_backend": "...", "priority": {"process": "normal"|"high", "process_mode": "auto"|"normal"|"high", "conversion_thread": "..."}, "backends": [{"name": "cpu"|"tensorrt"|"directml"|"metal", "available": bool, "packaged": bool (この配布物に入っているか。false は画面の選択肢に出さない), "reason": "使えない理由",
+"devices": [{"index": 0, "name": "NVIDIA GeForce RTX 4070", "vendor_id": 4318, "memory_bytes": 12616466432}]}],
+"npu": {"available": bool, "packaged": bool, "name": "Intel(R) AI Boost"|null, "reason": "使えない理由"|null},
 "device_rate": 48000, "shared_models": {"hubert": bool, "rmvpe": bool, "astraf0": bool}, "lite2": {"available": bool, "reason": "file_not_found"|null, "message": "..."|null}, "max_upload_bytes": N, "max_index_bytes": N, "max_icon_bytes": N,
 "path_import": bool, "capabilities": {"index": bool, "protect": bool, "icon": true, "exclusive_mode": bool}, "defaults": {"model": ModelSettings, "global": GlobalSettings}}`
 
 `lite2` は、軽量化モード 2 (`lite_mode` = `"lite2"`) を選べるか。因果的 HuBERT は選んだときに自動で
 取得するので、選べないのは、場所を明示した (`--causal-hubert`) のにファイルが無いときだけ
 (`reason` は `"file_not_found"`、`message` はその説明文 (英語))。取得の状態は `status.shared_models.causal_huberts`。
+
+`backends[].devices` は、そのバックエンドで使える GPU (要求のたびに調べる)。一覧を出すのは `directml` だけで、ほかは `[]`。
+`index` が設定 `gpu_device`、`name` が `gpu_device_name` に入れる値。`vendor_id` は PCI のベンダー ID (32902 = Intel、4318 = NVIDIA、
+4098 = AMD)、`memory_bytes` は GPU 専用のメモリ (CPU 内蔵の GPU では小さい)。
+
+`npu` は、HuBERT を NPU で動かせるか (設定 `feature_device` = `"npu"`)。`packaged` が false なら、OpenVINO がこの配布物に
+入っていない (`vcclient-server.exe` の隣に `openvino` フォルダが無い、または Windows 以外) ので、画面の選択肢に出さない。
+調べるのは最初の要求のときの 1 回だけ (OpenVINO を読み込むので、その応答は 1 秒ほど遅れることがある)。ドライバを入れたあとは
+サーバの再起動が要る。
 
 `default_backend` は設定の初期値 (macOS は `metal`、ほかは `cpu`)。macOS では `cpu` の `packaged` が false で、画面の選択肢には出ない (API からは指定できる)。`recommended_backend` は、その計算機で使えるものの中から
 サーバが勧める値 (Windows: `directml`、macOS: `metal`、Linux: `tensorrt`、使えなければ `cpu`)。UI は初回にこれを設定するとよい。
@@ -181,7 +192,9 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `f0_mode` | "rolling" | "rolling" / "full" | rebuild |
 | `threads` | 4 | 1〜64 (CPU バックエンド。GPU バックエンドでは Metal の音高の推定だけが使う) | rebuild |
 | `cpu_affinity` | [] | スレッドを固定する論理 CPU の並び (空: 固定しない) | rebuild |
-| `gpu_device` | null | GPU の番号 | rebuild |
+| `gpu_device` | null | GPU の番号 (`info.backends[].devices` の `index`。null: 自動 = 先頭の GPU)。下記 | rebuild |
+| `gpu_device_name` | null | 選んだ GPU の名前 (同じく `name`。255 バイトまで。null: 番号のまま使う)。下記 | rebuild |
+| `feature_device` | "backend" | "backend" / "npu" (HuBERT を動かす場所。下記) | rebuild |
 | `lite_mode` | "original" | "original" / "lite1" / "lite2" (軽量化モード。下記) | rebuild |
 | `crossfade_sec` | 0.05 | 0.01〜0.50 (`chunk_sec` より長ければ `chunk_sec` に丸める)。`lite_mode` が "lite1" / "lite2" のときは、つなぎのために出力を保留する長さ | rebuild |
 | `sola_sec` | 0.01 | 0〜0.10 | rebuild |
@@ -199,6 +212,28 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `level_match_rate` | 0 | 0〜1。音量調整で、モデルが出した音量を残す割合 (公式 RVC の rms_mix_rate)。0 で入力の音量どおり、1 で変化なし | immediate |
 | `prevent_sleep` | true | 変換が動いている間 (開始〜停止)、システムのアイドルスリープを抑止する | immediate |
 | `gpu_cache_max_gb` | 4.0 | GPU バックエンドのキャッシュ (TensorRT のプランなど) の上限 (GB、0〜1024)。超えたら、使用中でないものを最後に使った時刻の古い順に消す。0 は使用中のものだけ残す | immediate |
+
+**GPU の選択 (`gpu_device` と `gpu_device_name`)**: 2 つを一緒に送る。自動に戻すときは両方を null にする。GPU の番号は再起動や
+モニタの着脱で変わりうるので、エンジンを作るときに、名前を優先して次の順で決める。
+
+1. `gpu_device` が null なら自動 (`gpu_device_name` は見ない)。
+2. `gpu_device_name` が null なら、番号をそのまま使う。
+3. その番号の GPU の名前が `gpu_device_name` と同じなら、その GPU。違えば、同じ名前の最初の GPU。
+4. 同じ名前の GPU が無ければ、`status.state` が `error` になって止まる (`status.last_error` は
+   `engine: The selected GPU "<名前>" was not found. Choose another GPU in the advanced settings.`)。`PATCH` は断らない。
+
+GPU の一覧を出さないバックエンド (`directml` 以外) では、名前つきの指定は別のバックエンドのためのものとみなして使わない (自動になる)。
+番号だけの指定はそのまま渡す。
+
+**HuBERT を動かす場所 (`feature_device`)**: `"npu"` にすると、HuBERT (音声の特徴抽出) を Intel の NPU で動かし、その分だけ GPU を
+空ける。声のモデルはいつでも GPU で動く。
+
+- `directml` のときだけ効く。ほかのバックエンドでは無視する (`"backend"` と同じ)。
+- `info.npu.available` が false でも `PATCH` は受け付ける。NPU を使えなければ、エンジンを作るときに `status.state` が `error` になり、
+  `status.last_error` に理由が出る (GPU には切り替えない)。
+- モデルを NPU 向けにコンパイルするので、最初の開始には時間がかかる。結果は GPU キャッシュ (下記) に置いて、次から使い回す。
+  コンパイルは、推論窓の長さ (`chunk_sec` + `context_sec` + `crossfade_sec` + `sola_sec`) ごとに要る。
+- 実際にどこで動いているかは `status.engine.feature_device` で分かる。
 
 **ノイズ対策 (`noise_control`)**: 入力に混ざったノイズが、声として変換されるのを抑える。全体の切り替え (`noise_control`) と、
 3 つの処理それぞれの切り替え (`noise_filter` / `noise_gate` / `level_match`) があり、両方が true の処理だけが働く。既定は
@@ -377,11 +412,13 @@ NVIDIA が PyPI で配っている wheel から取得して `<data-dir>/runtime/
 
 ### GPU キャッシュ
 
-GPU バックエンドのコンパイル結果のキャッシュ (いまは TensorRT のプランと実行時キャッシュだけ。DirectML はファイルのキャッシュを
-持たず、Metal は OS が管理するシェーダキャッシュだけなので対象外)。場所は `--cache-dir` (既定 `<data-dir>/cache`)。
+GPU バックエンドのコンパイル結果のキャッシュ (TensorRT のプランと実行時キャッシュ、NPU 向けにコンパイルした HuBERT。DirectML はファイルの
+キャッシュを持たず、Metal は OS が管理するシェーダキャッシュだけなので対象外)。場所は `--cache-dir` (既定 `<data-dir>/cache`)。
 
-- `GET /api/v1/cache` → `{"cache": {"dir", "max_bytes", "total_bytes", "in_use_bytes", "backends": {"tensorrt": {"bytes", "entries"}},
+- `GET /api/v1/cache` → `{"cache": {"dir", "max_bytes", "total_bytes", "in_use_bytes", "backends": {"tensorrt": {"bytes", "entries"}, "openvino": {"bytes", "entries"}} (あるものだけ),
   "entries": [{"name", "backend", "bytes", "last_used" (UNIX 秒), "in_use": bool, "models": ["<使ったモデルの ID>"]}]}}`
+  - `backend` が `"openvino"` のものが、NPU 向けにコンパイルした HuBERT (推論窓の長さごとに 1 つで、声のモデルによらない)。`models` は空、
+    `last_used` はコンパイルした時刻。`in_use` は、いまのエンジンがコンパイルしたときだけ true (読み込んだだけのときは false)。
 - `DELETE /api/v1/cache` → 使用中 (いまのエンジンが使っているもの) 以外をすべて消す。`{"removed": {"entries": [...], "bytes"}, "cache": ...}`
 - `GET /api/v1/info` の `gpu_cache` に要約 (`bytes`、`max_bytes`、`entries`)。
 
@@ -390,11 +427,12 @@ GPU バックエンドのコンパイル結果のキャッシュ (いまは Tens
 ファイルシステムでも正しい)。(2) モデルを削除すると、そのモデルだけが使っていたキャッシュを消す。(3) 読み込めなくなったプラン
 (壊れたファイル、TensorRT / ドライバ / GPU の変更) は、エンジンが消して作り直す (`engine.description` の末尾が `plan=rebuilt`)。
 (4) 消す対象は、キャッシュディレクトリの直下にある、命名規則 (`hubert|rmvpe|f0|synth|single|rmvpe+f0` + `-` + 16 桁の 16 進 + `.plan` / `.rtcache`。`hubert` と `rmvpe` は声のモデル間で共通)
-に合う通常ファイルだけ。シンボリックリンクはたどらず、ほかのファイルやサブディレクトリには触らない。
+に合う通常ファイルと、`openvino/` の直下の `<10 進の数字>.blob` だけ。シンボリックリンクはたどらず、ほかのファイルやサブディレクトリには触らない。
+(5) 消せなかったもの (エンジンが開いているファイルなど) は `removed` に入らない。
 消されたキャッシュは、次にその構成を使うときに作り直される。
 
 `status.build` (エンジンを作っている間だけ。それ以外は null): `{"started_unix_ms", "expected_ms", "stage", "reason", "measured"}`。
-コア API は構築の進み具合を出さないので、これは**見込み**: `expected_ms` は同じ条件 (バックエンド、精度、F0 の有無、index の有無、
+コア API は構築の進み具合を出さないので、これは**見込み**: `expected_ms` は同じ条件 (バックエンド、精度、F0 の有無、index の有無、HuBERT を NPU で動かすか、
 TensorRT ならキャッシュの有無) での前回の実績 (`<data-dir>/build_times.json` に保存。`measured` が true)、無ければバックエンド別の初期値
 (CPU 0.5 秒、TensorRT キャッシュあり 2 秒 / なし 9 秒、DirectML 3 秒、Metal 5 秒)。`stage` は `loading` (エンジンの構築) /
 `opening_devices` (音声デバイスを開いている)。`reason` は `"compile"` (TensorRT でこのモデルのキャッシュが見当たらず、コンパイルが
@@ -479,7 +517,7 @@ TensorRT ならキャッシュの有無) での前回の実績 (`<data-dir>/buil
   "revision": 123,
   "model": "<id>" | null,
   "engine": {"model", "backend", "description", "sample_rate", "in_sample_rate", "out_sample_rate", "has_f0", "n_speakers",
-             "build_ms", "latency_sec", "resample_delay_sec", "chunk_sec", "causal_hubert",
+             "build_ms", "latency_sec", "resample_delay_sec", "chunk_sec", "causal_hubert", "feature_device": "backend" | "npu",
              "index": {"vectors", "lists", "memory_bytes", "load_ms", "queries_per_block"} | null} | null,
   "route": Route,
   "input_device": "<開いているデバイス>" | null, "output_device": ... ,
@@ -541,6 +579,7 @@ Linux = logind の抑止ロック (`idle`、`block`。`systemd-inhibit` を子�
 48 kHz 入出力・40 kHz モデルで 0.0056)。`perf.resample_ms_last` は直近ブロックでの周波数変換の時間 (`proc_ms` に含まれる)。
 `engine.f0_estimator` は、音高の推定に使っているモデル (`"astraf0"` / `"rmvpe"`。F0 なしのモデルでは null)。
 `engine.causal_hubert` は、特徴を因果的 HuBERT で計算しているか (`lite_mode` が `"lite2"` で、バックエンドが CPU、ContentVec のモデル、かつ因果的 HuBERT のファイルが使える状態のときだけ true)。
+`engine.feature_device` は、HuBERT を動かしている場所 (`"npu"` は、設定 `feature_device` が `"npu"` で、バックエンドが `directml` のときだけ)。
 `engine.index` はこのエンジンが読み込んでいる index (読み込んでいなければ null。モデルに index があっても、GPU バックエンドで `index_ratio` が
 0 の間は読み込まない): `memory_bytes` は保持しているメモリ、`load_ms` は読み込み時間 (`build_ms` に含まれる)、`queries_per_block` は 1 ブロックの
 検索数。`perf.index_ms_last` は直近ブロックでの検索 + 混合の時間 (`proc_ms` に含まれる。検索しなかったブロックは 0)。

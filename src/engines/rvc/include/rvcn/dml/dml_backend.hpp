@@ -48,6 +48,46 @@ inline DML_BINDING_PROPERTIES binding_properties(IDMLDispatchable* d) {
   return r;
 }
 
+// Virtual display drivers (remote play, headless displays, ...) make DXGI list a GPU once more per driver: an adapter
+// with the name of the real GPU that only forwards the picture.  The kernel tells them apart (D3DKMT_ADAPTERTYPE).
+inline bool is_virtual_display(const LUID& luid) {
+  struct Open { LUID luid; UINT adapter; } o{luid, 0};                              // D3DKMT_OPENADAPTERFROMLUID
+  struct Query { UINT adapter; int type; void* data; UINT size; };                   // D3DKMT_QUERYADAPTERINFO
+  struct Close { UINT adapter; };                                                    // D3DKMT_CLOSEADAPTER
+  static const HMODULE gdi = LoadLibraryA("gdi32.dll");
+  if (!gdi) return false;
+  const auto open = reinterpret_cast<LONG(WINAPI*)(Open*)>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTOpenAdapterFromLuid")));
+  const auto query = reinterpret_cast<LONG(WINAPI*)(Query*)>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTQueryAdapterInfo")));
+  const auto close = reinterpret_cast<LONG(WINAPI*)(Close*)>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTCloseAdapter")));
+  if (!open || !query || !close || open(&o) != 0) return false;
+  UINT bits = 0;
+  Query q{o.adapter, 15, &bits, UINT(sizeof bits)};                                  // KMTQAITYPE_ADAPTERTYPE
+  const bool ok = query(&q) == 0;
+  Close c{o.adapter};
+  close(&c);
+  constexpr UINT kRender = 1u << 0, kIndirectDisplay = 1u << 6;
+  return ok && (bits & kIndirectDisplay) && !(bits & kRender);
+}
+
+// The GPUs in DXGI enumeration order; the position in this order is the index that selects one.
+// f(index, adapter, description, UTF-8 name); the adapter is released afterwards (AddRef to keep it).
+template <class F>
+void each_adapter(F&& f) {
+  IDXGIFactory1* fac = nullptr;
+  chk(CreateDXGIFactory1(IID_PPV_ARGS(&fac)), "CreateDXGIFactory1");
+  IDXGIAdapter1* ad = nullptr;
+  int index = 0;
+  for (UINT i = 0; fac->EnumAdapters1(i, &ad) != DXGI_ERROR_NOT_FOUND; ++i) {
+    DXGI_ADAPTER_DESC1 d{};
+    ad->GetDesc1(&d);
+    char name[256] = {};
+    WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, 255, nullptr, nullptr);
+    if (!(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !is_virtual_display(d.AdapterLuid)) f(index++, ad, d, name);
+    ad->Release();
+  }
+  fac->Release();
+}
+
 // ------------------------------------------------------------------------------------------------
 // D3D12 + DirectML device on one adapter
 // ------------------------------------------------------------------------------------------------
@@ -85,28 +125,14 @@ struct Device {
     Create1 create1 = reinterpret_cast<Create1>(reinterpret_cast<void*>(GetProcAddress(mod, "DMLCreateDevice1")));
     if (!create1) throw std::runtime_error("DMLCreateDevice1 not exported by DirectML.dll");
 
-    IDXGIFactory1* fac = nullptr;
-    chk(CreateDXGIFactory1(IID_PPV_ARGS(&fac)), "CreateDXGIFactory1");
-    IDXGIAdapter1* ad = nullptr;
     IDXGIAdapter1* pick = nullptr;
-    int hw_seen = 0;
-    for (UINT i = 0; fac->EnumAdapters1(i, &ad) != DXGI_ERROR_NOT_FOUND; ++i) {
-      DXGI_ADAPTER_DESC1 d;
-      ad->GetDesc1(&d);
-      char name[256] = {};
-      WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, 255, nullptr, nullptr);
-      const bool software = (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
-      const bool match = index >= 0 ? (!software && hw_seen == index) : std::string(name).find(adapter) != std::string::npos;
-      hw_seen += !software;
-      if (!pick && !software && match) {
-        pick = ad;
-        adapter_name = name;
-        dedicated_mib = double(d.DedicatedVideoMemory) / 1048576.0;
-      } else {
-        ad->Release();
-      }
-    }
-    fac->Release();
+    each_adapter([&](int i, IDXGIAdapter1* ad, const DXGI_ADAPTER_DESC1& d, const char* name) {
+      if (pick || (index >= 0 ? i != index : std::string(name).find(adapter) == std::string::npos)) return;
+      pick = ad;
+      pick->AddRef();
+      adapter_name = name;
+      dedicated_mib = double(d.DedicatedVideoMemory) / 1048576.0;
+    });
     if (!pick) throw std::runtime_error(index >= 0 ? "no hardware DXGI adapter with index " + std::to_string(index) : "no DXGI adapter matches '" + adapter + "'");
     HRESULT hr = D3D12CreateDevice(pick, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&d3d));
     pick->QueryInterface(IID_PPV_ARGS(&adapter3));

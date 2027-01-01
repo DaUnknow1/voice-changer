@@ -79,6 +79,8 @@
 | `sola_sec` | double | 秒 | 0.01 | 0〜0.1 | 作り直し | つなぎ位置の探索幅 (0: 探索なし) |
 | `lite_mode` | int | — | ORIGINAL | `RVCN_LITE_MODE_ORIGINAL / 1 / 2` | 作り直し | 軽量化モード (下の「軽量化モード」) |
 | `causal_hubert_path` | 文字列 | — | NULL | 因果的 HuBERT の重み (`tools/make_causal_hubert.py` が書く形式) | 作り直し | `lite_mode` が 2 で、バックエンドが CPU のときに必須 (このとき `hubert_path` は読まない)。それ以外では使わない |
+| `feature_device` | int | — | BACKEND | `RVCN_FEATURE_DEVICE_BACKEND / NPU` | 作り直し | HuBERT を動かす場所。NPU は DirectML のときだけ (ほかは `RVCN_ERR_UNSUPPORTED`)。12 節 |
+| `openvino_dir` | 文字列 | — | NULL (= 実行ファイルの隣の `openvino`) | `openvino_c.dll` のあるフォルダ | 作り直し | `feature_device` が NPU のときだけ使う |
 | **`pitch_shift`** | float | 半音 | 0 | −48〜48 | **即時** (`set_pitch_shift`) | 音高の移動。F0 なしのモデルでは効果なし |
 | `speaker_id` | int | — | 0 | 0〜話者数−1 | CPU: **即時** (`set_speaker_id`) / GPU: 作り直し | 話者 ID (GPU ではグラフの定数。`info.speaker_needs_rebuild`) |
 | `index_path` | 文字列 | — | NULL | faiss IVF Flat、768 次元 | 作り直し | 特徴 index (RVC の学習が書く `added_*.index`) |
@@ -235,9 +237,11 @@
 | `rvcn_stream_index_ms(s)` | `engine.index_ms()` | 直近のチャンクの index 検索 + 混合 (ms) |
 | `rvcn_stream_resample_ms(s)` | `engine.resample_ms()` | 直近のチャンクの周波数変換 (入力側 + 出力側、ms) |
 | `rvcn_backend_name(id)` / `rvcn_backend_status(id, reason, n)` | `rvcn::backends()` / `backend_status()` | バックエンドがこの環境で使えるか (使えない理由つき) |
+| `rvcn_backend_devices(id, out, n)` | `rvcn::backend_devices(backend)` | `device` で選べる GPU の一覧 (DirectML だけ。ほかは 0 個) |
+| `rvcn_npu_status(dir, name, n, reason, n)` | `rvcn::npu_status()` | NPU で HuBERT を動かせるか (名前 / 使えない理由) |
 | `rvcn_probe_model(path, &mi)` | `rvcn::probe_model(path)` | 声のモデルのレート / F0 の有無 / 話者数だけを読む |
 | `rvcn_probe_index(path, &ii)` | `rvcn::probe_index(path)` | index ファイルの検査 (ベクトルは読まない) |
-| `rvcn_abi_version()` | `rvcn::abi_version()` | 7 |
+| `rvcn_abi_version()` | `rvcn::abi_version()` | 8 |
 | `rvcn_last_error(NULL)` | `rvcn::Error` | 直前に失敗した呼び出しのメッセージ (スレッドローカル) |
 
 ### `rvcn_stream_info` (`rvcn::Info`)
@@ -254,6 +258,7 @@
 | `chunk_sec`、`context_sec`、`crossfade_sec`、`sola_sec`、`lite_mode` | 設定された値 |
 | `join_crossfade_sec` | 実際にかけるクロスフェードの長さ (`crossfade_sec`。`lite_mode` が 1 / 2 なら 0.01) |
 | `causal_hubert` | 1: 特徴を因果的 HuBERT で計算している (`lite_mode` が 2 で、バックエンドが CPU)。それ以外は 0 |
+| `feature_device` | HuBERT を動かしている場所 (`RVCN_FEATURE_DEVICE_*`) |
 | `latency_sec` | エンジンが加える遅延 = `crossfade_sec + sola_sec + resample_delay_in_sec + resample_delay_out_sec` (9 節) |
 | `resample_delay_in_sec`、`resample_delay_out_sec` | 入力側 / 出力側の周波数変換の群遅延 (変換なしなら 0) |
 | `build_ms` | 作成にかかった時間 |
@@ -417,7 +422,7 @@ F0 の履歴、クロスフェードの持ち越し、軽量化モード 2 の�
 | `precision` DEFAULT | 演算 fp32、HuBERT / RMVPE の重みを fp16 で保持 | 全段 fp32 | fp32 | fp32 |
 | `precision` FP16 | 全段の重みを fp16 で保持 (演算 fp32) | Flow + 生成器、F0 ありは RMVPE の畳み込み部も (F0 の有声 / 無声がまれに変わる) | 選べない (fp32 のまま。`description` に出る) | F0 あり: HuBERT + synth。F0 なし: Flow + 生成器 |
 | `speaker_id` の変更 | 即時 | 作り直し | 作り直し | 作り直し |
-| グラフの形 | — | 常に 4 グラフ (HuBERT / RMVPE / F0 の後処理 / synth。F0 なしは 2)。GPU 上でつなぐ。1 グラフにまとめた場合と同じ出力 (fp32 でビット一致) | 1 グラフ (index ありは 3 グラフ) | 1 グラフ (F0 ありは RMVPE を CPU) |
+| グラフの形 | — | 常に 4 グラフ (HuBERT / RMVPE / F0 の後処理 / synth。F0 なしは 2)。GPU 上でつなぐ。1 グラフにまとめた場合と同じ出力 (fp32 でビット一致) | 1 グラフ (index ありは 3 グラフ。HuBERT が NPU なら index ありでも 1 グラフ、RMVPE + index のときだけ 2 グラフ) | 1 グラフ (F0 ありは RMVPE を CPU) |
 | HuBERT / RMVPE の使いまわし | なし | **あり** (4 節。生きているストリームと条件が同じなら) | コンパイル結果は使いまわさない (グラフを分けると変換が遅くなる)。グラフの部品を主記憶に保持して読み直しを省く (4 節) | なし |
 | index あり | 同じ構成のまま検索 | 同じ 4 グラフのまま、HuBERT の出力を CPU に戻して検索 (少し遅い) | HuBERT / synth を別グラフにして間で CPU 検索 (ratio 0 でも少し遅い) | F0 あり: 構成そのまま。F0 なし: 2 グラフ |
 | 出力の再現性 | 同じ種 + 同じ入力でビット一致。分け方によらずビット一致 | CPU とは数値が少し違う。分け方によらずビット一致 (fp32) | CPU とは少し違う。分け方 (チャンク / 素数長) で CPU との SNR が同じ | 同左 |
@@ -425,6 +430,18 @@ F0 の履歴、クロスフェードの持ち越し、軽量化モード 2 の�
 | 軽量化モード 2 | 因果的 HuBERT (CPU で逐次計算) | モード 1 で動く | モード 1 で動く | モード 1 で動く |
 | `cache_dir` | 使わない | プラン (HuBERT と RMVPE は長さごとに 1 つで声のモデル間で共通、synth は声のモデルごとに 1 つ)。鍵はファイルの中身の指紋 + 長さ + 設定 (4 節) | — | — |
 
+- **使う GPU (DirectML)**: `device` は `rvcn_backend_devices` の並び (DXGI の列挙順) の番号。仮想ディスプレイのドライバが作る、
+  実物の GPU と同じ名前のアダプタは数えない。並びは GPU やモニタの構成で変わりうるので、選択を保存する側は名前も保存する。
+- **HuBERT を NPU で動かす (DirectML、`feature_device` = `RVCN_FEATURE_DEVICE_NPU`、実験的)**: HuBERT だけを OpenVINO で Intel の NPU に
+  載せる (演算は fp16)。声のモデルは GPU、AstraF0 と乱数は CPU で、**NPU の計算と同時に**進める。HuBERT の出力は、残りの
+  1 グラフの入力になる。
+  - `openvino_dir` (既定: 実行ファイルの隣の `openvino`) の `openvino_c.dll` を実行時に読み込む。無ければ `create` が `RVCN_ERR_LOAD` を返す。
+  - 作成時に NPU 向けにコンパイルする (初回は長い)。結果は `cache_dir` の下の `openvino` に残り、次からは速い。
+    プロセスの中では、ファイルと長さが同じ次のストリームに、コンパイル済みのものをそのまま渡す。
+  - コンパイルのたびに、試験用の音を CPU の HuBERT と比べる。特徴のコサイン類似度が 0.95 未満なら `RVCN_ERR_LOAD`。類似度と 1 回の時間は
+    `description` の `hubert=NPU(… ms, match …)` に出る。
+  - 動かないときも、自動で GPU には切り替えない (エラーで分かるようにする)。
+  - 開発用: 環境変数 `RVCN_OV_DEVICE=CPU` で、NPU の代わりに OpenVINO の別のデバイスを使う (そのプラグインの DLL が要る)。
 - **AstraF0** を渡したときは、どのバックエンドでも F0 の推定を CPU で行う (fp32。Metal 以外の GPU バックエンドでは 1 スレッド)。RMVPE のグラフは作らず、`description` に
   `astraf0=fp32(cpu)` と出る。TensorRT は 3 グラフになる。
 - 周波数変換・チャンクへの分割・SOLA・クロスフェード・待ち行列は**全バックエンド共通の 1 か所** (`src/rvcn_stream.cpp`、CPU で実行)

@@ -80,6 +80,8 @@ export const ar: Dict = {
   backendUnavailable: "غير متاحة",
   recommendedBackend: "الموصى به على هذا الجهاز: {backend}",
   useRecommended: "استخدام {backend}",
+  gpuAuto: "تلقائي ({name})",
+  gpuNotFound: "{name} (لم يُعثر عليه)",
   precision: "الدقة",
   threads: "خيوط CPU",
   preventSleep: "إبقاء الحاسوب نشطًا أثناء التحويل",
@@ -339,6 +341,9 @@ export const ar: Dict = {
   f0Estimator: "تقدير طبقة الصوت (F0)",
   f0EstimatorHelp: "AstraF0 أخف وملفه أصغر. RMVPE هي الطريقة السابقة، ويُنزَّل ملفها (نحو 180 MB) عند اختيارها.",
   f0EstimatorPending: "إلى أن يجهز {name}، يُستخدم {other}.",
+  featureDevice: "تحليل الكلام (HuBERT)",
+  featureDeviceHelp:
+    "يمكن أن تتولى NPU تحليل الكلام، فيبقى لدى GPU متسع أكبر (للألعاب مثلًا). يعمل نموذج الصوت دائمًا على GPU. يستغرق التشغيل الأول مع NPU، وكذلك الأول بعد تغيير طول المقطع أو السياق، وقتًا أطول لأن نموذج التحليل يُترجَم لها.",
   liteMode: "الوضع الخفيف",
   liteModeOriginal: "الأصلي",
   liteMode1: "الوضع الخفيف 1",

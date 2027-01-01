@@ -106,6 +106,12 @@ target_link_libraries(rvcn_graph_check PRIVATE rvcn)
 add_executable(rvcn_graph_check2 tools/rvcn_graph_check2.cpp tools/alloc_counter.cpp)
 target_link_libraries(rvcn_graph_check2 PRIVATE rvcn)
 
+# HuBERT through OpenVINO (include/rvcn/ov) against the CPU engine.  openvino_c.dll is loaded at run time: nothing to link
+if(WIN32)
+  add_executable(rvcn_openvino_check tools/rvcn_openvino_check.cpp)
+  target_link_libraries(rvcn_openvino_check PRIVATE rvcn shell32)
+endif()
+
 # ROCm backend (Linux + AMD GPU): a separate shared library that librvcn loads at run time.  Needs no ROCm to build (its
 # libraries are loaded at run time).  tools/build_rocm.sh builds the same targets without CMake.
 option(RVCN_ROCM "build the ROCm backend library (librvcn_rocm.so) and its operator check" OFF)

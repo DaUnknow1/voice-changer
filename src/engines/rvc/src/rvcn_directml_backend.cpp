@@ -16,22 +16,61 @@
 // length, from the first DirectML stream until the process ends (several hundred MiB of main memory each).  The next
 // stream with the same key copies them into its graph instead of reading the files again; the compiled graph, and so
 // the output and the speed of the conversion, are the same as without the kept parts.
+//
+// HuBERT on the NPU (rvcn_directml_create_npu): HuBERT is left out of the graph and runs through OpenVINO
+// (include/rvcn/ov/), while the CPU estimates the pitch and draws the noise; its output is a runtime input of the one
+// graph with the rest, which is recorded once as above.  The index search happens on the CPU before the upload, so it
+// needs no graphs of its own, except with RMVPE, whose F0 comes from the GPU: two graphs then (RMVPE + F0 | synthesizer).
+// The compiled HuBERT is kept for the next stream like the parts above.
 // Clean-room.
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include "rvcn/backend_iface.h"
 #include "rvcn/dml/dml_single.hpp"
 #include "rvcn/file_id.hpp"
+#include "rvcn/hubert.hpp"
+#include "rvcn/ov/hubert_ov.hpp"
 #include "rvcn/rvcn.h"
 
 namespace {
 using namespace rvcn;
 
+// HuBERT on the NPU.  A call that failed between begin and end leaves a request running: begin waits for it.
+struct NpuFeatures final : dml::ExternalFeatures {
+  std::unique_ptr<ov::HubertOv> net;
+  std::vector<float> rest;
+  bool running = false;
+  bool usable = false;  // the last call succeeded: one that failed (a lost device) is not given to the next stream
+  double similarity = 0, ms = 0;  // measured once after compiling: agreement with the CPU, time of one call
+  int frames() const override { return net->frames(); }
+  void begin(const float* wave) override {
+    if (running) {
+      running = false;
+      try {
+        net->end(rest.data());
+      } catch (const std::exception&) {
+      }
+    }
+    usable = false;
+    net->begin(wave);
+    running = true;
+  }
+  void end(float* features) override {
+    running = false;
+    net->end(features);
+    usable = true;
+  }
+};
+
 struct DirectmlBackend {
   ThreadPool pool{1};
+  std::shared_ptr<NpuFeatures> npu;
   std::unique_ptr<dml::Device> dev;
   std::unique_ptr<dml::DmlSinglePipeline> sp;
   std::unique_ptr<dml::Runner> runner, runner_h, runner_c;  // runner_h / runner_c: index form only
@@ -55,6 +94,10 @@ struct PartCache {
 };
 PartCache g_parts;
 
+// The compiled HuBERT of the NPU, kept for the next stream (guarded by g_parts.m).
+std::string g_npu_key;
+std::shared_ptr<NpuFeatures> g_npu;
+
 template <class F>
 int guarded(int code, char* err, size_t errn, F&& f) noexcept {
   try {
@@ -69,12 +112,105 @@ int guarded(int code, char* err, size_t errn, F&& f) noexcept {
   return code;
 }
 
+// Something like a voice: a gliding tone with harmonics that swells and fades, over a little noise.
+std::vector<float> test_voice(int n) {
+  std::vector<float> w(static_cast<size_t>(n));
+  double phase = 0;
+  uint32_t r = 1;
+  for (int i = 0; i < n; ++i) {
+    const double t = i / 16000.0;
+    phase += 2 * 3.14159265358979323846 * (150.0 + 60.0 * std::sin(5.0 * t)) / 16000.0;
+    double v = 0;
+    for (int h = 1; h <= 12; ++h) v += std::sin(h * phase) / h;
+    r = r * 1664525u + 1013904223u;
+    w[size_t(i)] = float(0.12 * v * (0.55 + 0.45 * std::sin(11.0 * t)) + 0.004 * (double(r >> 8) / 8388608.0 - 1.0));
+  }
+  return w;
+}
+
+// Mean cosine similarity of the NPU's features to those of the CPU implementation, over the frames of one window.
+// fp16 rounding gives a value just below 1; a driver or compiler that gets the model wrong is far from it.
+double compare_with_cpu(NpuFeatures& npu, const char* hubert_path, int samples, int threads) {
+  const int T = npu.frames();
+  const std::vector<float> wave = test_voice(samples);
+  std::vector<float> got(size_t(768) * size_t(T));
+  npu.begin(wave.data());
+  npu.end(got.data());
+  ThreadPool pool{std::clamp(threads, 1, 8)};
+  pth::Limits opaque;
+  opaque.allow_opaque = true;
+  pth::Checkpoint ck(hubert_path, opaque);
+  HubertOptions o;
+  o.samples = samples;
+  Hubert cpu(ck, o, pool);
+  if (cpu.T != T) throw std::runtime_error("the NPU form of HuBERT has another length");
+  cpu.infer(wave.data());
+  double sum = 0;
+  for (int t = 0; t < T; ++t) {
+    double ab = 0, aa = 0, bb = 0;
+    for (int c = 0; c < 768; ++c) {
+      const double a = got[size_t(c) * size_t(T) + size_t(t)], b = cpu.output()[size_t(t) * 768 + size_t(c)];
+      ab += a * b;
+      aa += a * a;
+      bb += b * b;
+    }
+    sum += ab / std::sqrt(aa * bb + 1e-30);
+  }
+  return sum / T;
+}
+
+std::shared_ptr<NpuFeatures> npu_features(const rvcn_backend_params* p, const std::string& openvino_dir) {
+  const std::string key = file_fingerprint(p->hubert_path) + "|" + std::to_string(p->window_samples) + "|" + openvino_dir;
+  {
+    std::lock_guard<std::mutex> lock(g_parts.m);
+    if (g_npu && g_npu.use_count() == 1 && g_npu_key == key && g_npu->usable) return g_npu;  // not in use by another stream
+    if (g_npu && g_npu.use_count() == 1) g_npu.reset();
+  }
+  const ov::NpuStatus status = ov::npu_status(openvino_dir);
+  if (!status.available) throw std::runtime_error("HuBERT cannot run on the NPU: " + status.reason);
+  // a folder of its own: OpenVINO chooses the names of the files
+  std::string cache;
+  if (p->cache_dir && *p->cache_dir) {
+    cache = std::string(p->cache_dir) + "/openvino";
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(reinterpret_cast<const char8_t*>(cache.c_str())), ec);
+    if (ec) cache.clear();  // compiles every time then
+  }
+  auto f = std::make_shared<NpuFeatures>();
+  {
+    pth::Limits opaque;
+    opaque.allow_opaque = true;
+    pth::Checkpoint ck(p->hubert_path, opaque);
+    f->net = std::make_unique<ov::HubertOv>(ov::Runtime::load(openvino_dir), ck, p->window_samples, cache);
+  }
+  f->rest.resize(size_t(768) * size_t(f->frames()));
+  f->similarity = compare_with_cpu(*f, p->hubert_path, p->window_samples, p->threads);
+  if (!(f->similarity >= 0.95)) {  // also NaN
+    char b[200];
+    std::snprintf(b, sizeof b, "HuBERT gives wrong results on the %s (similarity to the CPU %.3f). Update the Intel NPU driver, or run HuBERT on the GPU.",
+                  f->net->device().c_str(), f->similarity);
+    throw std::runtime_error(b);
+  }
+  const std::vector<float> wave = test_voice(p->window_samples);
+  const double t = dml::qpc_ms();
+  for (int i = 0; i < 4; ++i) {
+    f->begin(wave.data());
+    f->end(f->rest.data());
+  }
+  f->ms = (dml::qpc_ms() - t) / 4;
+  std::lock_guard<std::mutex> lock(g_parts.m);
+  g_npu = f;
+  g_npu_key = key;
+  return f;
+}
+
 int d_process(void* self, const float* window, float* out, double* times, char* err, size_t errn) {
   auto* b = static_cast<DirectmlBackend*>(self);
   return guarded(RVCN_ERR_RUNTIME, err, errn, [&] {
     b->sp->process_window(*b->be, window, out);
     b->be->prepare();  // record-once: nothing to do after the first time
     times[0] = times[1] = times[2] = 0;  // one graph: no per-stage times
+    if (b->npu) times[0] = b->sp->ms_external;  // with the work of the CPU that runs at the same time
     times[3] = b->sp->index_mode ? b->sp->ms_index : 0;
     return int(RVCN_OK);
   });
@@ -107,9 +243,9 @@ void d_destroy(void* self) {
   } catch (...) {
   }
 }
-}  // namespace
 
-extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_instance* out, char* err, size_t errn) {
+// openvino_dir: null = HuBERT on the GPU
+int create(const rvcn_backend_params* p, const std::string* openvino_dir, rvcn_backend_instance* out, char* err, size_t errn) {
   if (!p || !out || p->struct_size != sizeof(rvcn_backend_params)) {
     std::snprintf(err, errn, "rvcn_directml_create: interface mismatch");
     return RVCN_ERR_ARG;
@@ -131,6 +267,14 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
     b->dev = std::make_unique<dml::Device>(std::string(), p->device < 0 ? 0 : p->device);
     const double t_dev = dml::qpc_ms();
     const bool with_index = p->index_path && *p->index_path;
+    const std::string rmvpe_path = p->rmvpe_path ? p->rmvpe_path : "";
+    {  // what only the other form of HuBERT needs
+      std::lock_guard<std::mutex> lock(g_parts.m);
+      if (openvino_dir) g_parts.hubert.reset();
+      else g_npu.reset();
+    }
+    if (openvino_dir) b->npu = npu_features(p, *openvino_dir);
+    const bool split = with_index && (!b->npu || dml::DmlSinglePipeline::external_needs_split(rmvpe_path, with_index));
     std::shared_ptr<FeatureIndex> index;
     if (with_index) index = std::make_shared<FeatureIndex>(p->index_path);
     // graph parts that do not depend on the voice model: from the previous stream when file and length are the same
@@ -146,7 +290,7 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
     }
     const bool kept_hubert = parts.hubert != nullptr, kept_rmvpe = parts.rmvpe != nullptr;
     double ms_hubert_part = 0;
-    if (!parts.hubert) {
+    if (!parts.hubert && !b->npu) {
       const double t = dml::qpc_ms();
       parts.hubert = dml::make_hubert_part(p->hubert_path, po.window_samples, true);
       ms_hubert_part = dml::qpc_ms() - t;
@@ -154,8 +298,10 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
       g_parts.hubert = parts.hubert;
       g_parts.hubert_key = hkey;
     }
-    b->sp = std::make_unique<dml::DmlSinglePipeline>(p->synth_path, p->hubert_path, p->rmvpe_path ? p->rmvpe_path : "", po, b->pool, false, with_index, false, nullptr, &parts);
+    b->sp = std::make_unique<dml::DmlSinglePipeline>(p->synth_path, p->hubert_path, rmvpe_path, po, b->pool, false, split, false, nullptr, &parts,
+                                                     b->npu ? b->npu->frames() : 0);
     dml::DmlSinglePipeline& sp = *b->sp;
+    if (b->npu) sp.set_external(b->npu.get());
     if (auto made = sp.take_rmvpe_part()) {  // the pipeline had to build the RMVPE part (a model with F0): keep it
       std::lock_guard<std::mutex> lock(g_parts.m);
       g_parts.rmvpe = std::move(made);
@@ -166,15 +312,15 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
     const double t_graph = dml::qpc_ms();
     double ms_emit[3] = {0, 0, 0};  // IR -> DirectML operators, per graph (g, g_h, g_c)
     double ms_emit_consts[3] = {0, 0, 0};
-    if (!with_index || sp.has_f0) {
+    if (!split || sp.has_f0) {
       const double t = dml::qpc_ms();
       dml::Emitted em(b->dev->dml, sp.g, false);
       ms_emit[0] = dml::qpc_ms() - t;
       ms_emit_consts[0] = em.ms_consts;
       b->runner = std::make_unique<dml::Runner>(*b->dev, em);
     }
-    if (with_index) {
-      {
+    if (split) {
+      if (!b->npu) {
         const double t = dml::qpc_ms();
         dml::Emitted em(b->dev->dml, sp.g_h, false);
         ms_emit[1] = dml::qpc_ms() - t;
@@ -188,6 +334,8 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
       ms_emit_consts[2] = em.ms_consts;
         b->runner_c = std::make_unique<dml::Runner>(*b->dev, em);
       }
+    }
+    if (with_index) {
       out->index_loaded = 1;
       out->index_vectors = int64_t(index->ntotal);
       out->index_lists = int64_t(index->nlist);
@@ -201,12 +349,12 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
     out->set_index = d_set_index;
     const double t_run = dml::qpc_ms();
     sp.release_graph();
-    b->be = std::make_unique<dml::DmlSingle>(*b->dev, b->runner.get(), b->runner_h.get(), b->runner_c.get(), sp, false, with_index);
+    b->be = std::make_unique<dml::DmlSingle>(*b->dev, b->runner.get(), b->runner_h.get(), b->runner_c.get(), sp, false, split);
     {  // first call the plain way, then (single graph only) record the command list once and replay it from now on
       std::vector<float> win(size_t(po.window_samples), 0.f), tmp(size_t(sp.out_samples));
       sp.process_window(*b->be, win.data(), tmp.data());
       b->be->reset_state();
-      if (!with_index) {
+      if (!split) {
         b->be->prerecord = b->be->record_once = true;
         b->be->prepare();
       }
@@ -223,7 +371,7 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
         std::fprintf(stderr, "[rvcn build]   graph parts kept in memory: hubert %.0f MiB, rmvpe %.0f MiB\n", g_parts.hubert ? double(g_parts.hubert->bytes()) / 1048576.0 : 0.0,
                      g_parts.rmvpe ? double(g_parts.rmvpe->bytes()) / 1048576.0 : 0.0);
       }
-      const char* names[3] = {with_index ? "rmvpe+f0" : "single", "hubert", "synth"};
+      const char* names[3] = {split ? "rmvpe+f0" : "single", "hubert", "synth"};
       dml::Runner* rs[3] = {b->runner.get(), b->runner_h.get(), b->runner_c.get()};
       for (int i = 0; i < 3; ++i)
         if (rs[i])
@@ -238,8 +386,12 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
     out->samples_per_frame = sp.sr / 100;
     out->speaker_needs_rebuild = 1;
     out->build_ms = dml::qpc_ms() - t0;
-    std::snprintf(out->description, sizeof out->description, "directml (%s) %s gemm-hubert fp32%s%s",
-                  b->dev->adapter_name.c_str(), with_index ? (sp.has_f0 ? "3-graphs+cpu-index" : "2-graphs+cpu-index") : "single-graph record-once", sp.astra ? " astraf0=fp32(cpu)" : "", p->precision == RVCN_PRECISION_FP16 ? " (fp16 requested: not offered by this form, running fp32)" : "");
+    const int n_graphs = (b->runner ? 1 : 0) + (b->runner_h ? 1 : 0) + (b->runner_c ? 1 : 0);
+    const std::string form = split ? std::to_string(n_graphs) + "-graph" + (n_graphs > 1 ? "s" : "") + "+cpu-index" : with_index ? "single-graph record-once+cpu-index" : "single-graph record-once";
+    char hubert[64] = "gemm-hubert fp32";
+    if (b->npu) std::snprintf(hubert, sizeof hubert, "fp32 hubert=%s(%.1f ms, match %.4f)", b->npu->net->device().c_str(), b->npu->ms, b->npu->similarity);
+    std::snprintf(out->description, sizeof out->description, "directml (%s) %s %s%s%s", b->dev->adapter_name.c_str(), form.c_str(), hubert,
+                  sp.astra ? " astraf0=fp32(cpu)" : "", p->precision == RVCN_PRECISION_FP16 ? " (fp16 requested: not offered by this form, running fp32)" : "");
     out->process_window = d_process;
     out->reset = d_reset;
     out->set_pitch = d_set_pitch;
@@ -248,4 +400,42 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_i
     out->self = b.release();
     return int(RVCN_OK);
   });
+}
+
+}  // namespace
+
+extern "C" int rvcn_directml_create(const rvcn_backend_params* p, rvcn_backend_instance* out, char* err, size_t errn) {
+  return create(p, nullptr, out, err, errn);
+}
+
+extern "C" int rvcn_directml_create_npu(const rvcn_backend_params* p, const char* openvino_dir, rvcn_backend_instance* out, char* err, size_t errn) {
+  return guarded(RVCN_ERR_LOAD, err, errn, [&] {
+    const std::string dir = openvino_dir ? openvino_dir : "";
+    return create(p, &dir, out, err, errn);
+  });
+}
+
+// One entry per hardware adapter, in the order of rvcn_backend_params.device
+extern "C" int rvcn_directml_devices(rvcn_device_info* out, int32_t capacity) {
+  int n = 0;
+  dml::each_adapter([&](int i, IDXGIAdapter1*, const DXGI_ADAPTER_DESC1& d, const char* name) {
+    n = i + 1;
+    if (i >= capacity) return;
+    rvcn_device_info& o = out[i];
+    std::memset(&o, 0, sizeof o);
+    std::snprintf(o.name, sizeof o.name, "%s", name);
+    o.vendor_id = d.VendorId;
+    o.device_id = d.DeviceId;
+    o.dedicated_bytes = d.DedicatedVideoMemory;
+    o.shared_bytes = d.SharedSystemMemory;
+  });
+  return n;
+}
+
+// 1: usable (name), 0: no usable NPU (reason), RVCN_ERR_UNSUPPORTED: no OpenVINO in the folder (reason)
+extern "C" int rvcn_directml_npu_status(const char* openvino_dir, std::string& name, std::string& reason) {
+  const ov::NpuStatus s = ov::npu_status(openvino_dir ? openvino_dir : "");
+  name = s.name;
+  reason = s.reason;
+  return s.available ? 1 : s.packaged ? 0 : RVCN_ERR_UNSUPPORTED;
 }

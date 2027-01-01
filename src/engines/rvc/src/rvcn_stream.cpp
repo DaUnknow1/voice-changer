@@ -28,6 +28,10 @@
 
 #ifdef RVCN_WITH_DIRECTML
 extern "C" int rvcn_directml_create(const rvcn_backend_params*, rvcn_backend_instance*, char*, size_t);
+// HuBERT on the NPU.  Not part of rvcn_backend_params: that struct is shared with plugins built earlier.
+extern "C" int rvcn_directml_create_npu(const rvcn_backend_params*, const char* openvino_dir, rvcn_backend_instance*, char*, size_t);
+extern "C" int rvcn_directml_devices(rvcn_device_info* out, int32_t capacity);
+extern "C" int rvcn_directml_npu_status(const char* openvino_dir, std::string& name, std::string& reason);
 #endif
 #ifdef RVCN_WITH_METAL
 extern "C" int rvcn_metal_create(const rvcn_backend_params*, rvcn_backend_instance*, char*, size_t);
@@ -677,6 +681,7 @@ void rvcn_stream_config_init(rvcn_stream_config* c) {
   c->precision = RVCN_PRECISION_DEFAULT;
   c->protect = 0.5f;
   c->lite_mode = RVCN_LITE_MODE_ORIGINAL;
+  c->feature_device = RVCN_FEATURE_DEVICE_BACKEND;
 }
 
 const char* rvcn_backend_name(int32_t backend) {
@@ -697,6 +702,37 @@ int rvcn_backend_status(int32_t backend, char* reason, size_t n) {
     const int ok = backend_status(backend, why, nullptr);
     if (reason && n) std::snprintf(reason, n, "%s", why.c_str());
     return ok;
+  });
+}
+
+int rvcn_backend_devices(int32_t backend, rvcn_device_info* out, int32_t capacity) {
+  if (!rvcn_backend_name(backend) || capacity < 0 || (capacity > 0 && !out)) {
+    seterr("rvcn_backend_devices: invalid argument");
+    return RVCN_ERR_ARG;
+  }
+  return guard(RVCN_ERR_RUNTIME, [&] {
+#ifdef RVCN_WITH_DIRECTML
+    if (backend == RVCN_BACKEND_DIRECTML) return rvcn_directml_devices(out, capacity);
+#endif
+    return 0;
+  });
+}
+
+int rvcn_npu_status(const char* openvino_dir, char* name, size_t name_size, char* reason, size_t reason_size) {
+  if (name && name_size) name[0] = 0;
+  if (reason && reason_size) reason[0] = 0;
+  return guard(RVCN_ERR_RUNTIME, [&] {
+    std::string n, why;
+#ifdef RVCN_WITH_DIRECTML
+    const int r = rvcn_directml_npu_status(openvino_dir, n, why);
+#else
+    (void)openvino_dir;
+    const int r = RVCN_ERR_UNSUPPORTED;
+    why = "the NPU is not supported by this build (Windows builds only)";
+#endif
+    if (name && name_size) std::snprintf(name, name_size, "%s", n.c_str());
+    if (reason && reason_size) std::snprintf(reason, reason_size, "%s", why.c_str());
+    return r;
   });
 }
 
@@ -755,6 +791,15 @@ int rvcn_stream_create(const rvcn_stream_config* c, rvcn_stream** out) {
   if (causal && !(c->causal_hubert_path && *c->causal_hubert_path)) {
     seterr("rvcn_stream_create: lite_mode 2 on the cpu backend needs causal_hubert_path");
     return RVCN_ERR_ARG;
+  }
+  if (c->feature_device != RVCN_FEATURE_DEVICE_BACKEND && c->feature_device != RVCN_FEATURE_DEVICE_NPU) {
+    seterr("rvcn_stream_create: invalid feature_device");
+    return RVCN_ERR_ARG;
+  }
+  const bool npu = c->feature_device == RVCN_FEATURE_DEVICE_NPU;
+  if (npu && c->backend != RVCN_BACKEND_DIRECTML) {
+    seterr("rvcn_stream_create: HuBERT can run on the NPU only with the directml backend");
+    return RVCN_ERR_UNSUPPORTED;
   }
   if (!(c->pitch_shift >= -48.f && c->pitch_shift <= 48.f)) {
     seterr("rvcn_stream_create: pitch_shift must be within -48..48 semitones");
@@ -816,7 +861,11 @@ int rvcn_stream_create(const rvcn_stream_config* c, rvcn_stream** out) {
     s->index_ratio = c->index_ratio;
     s->protect = c->protect;
     char err[512] = "";
+#ifdef RVCN_WITH_DIRECTML
+    const int r = npu ? rvcn_directml_create_npu(&p, c->openvino_dir, &s->be, err, sizeof err) : create(&p, &s->be, err, sizeof err);
+#else
     const int r = create(&p, &s->be, err, sizeof err);
+#endif
     if (r != RVCN_OK) {
       s->be.self = nullptr;
       const Plugin* plugin = c->backend == RVCN_BACKEND_TENSORRT ? &g_trt : c->backend == RVCN_BACKEND_ROCM ? &g_rocm : nullptr;
@@ -873,6 +922,7 @@ int rvcn_stream_create(const rvcn_stream_config* c, rvcn_stream** out) {
     i.lite_mode = c->lite_mode;
     i.join_crossfade_sec = join_ms / 1000.0;
     i.causal_hubert = causal ? 1 : 0;
+    i.feature_device = c->feature_device;
     setup_rates(s.get(), c->in_sample_rate, c->out_sample_rate);
     clear_state(s.get());
     i.build_ms = rvcn::now_ms() - t0;

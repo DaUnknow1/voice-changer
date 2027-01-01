@@ -81,6 +81,8 @@ export const tr: Dict = {
   backendUnavailable: "kullanılamıyor",
   recommendedBackend: "Bu makine için önerilen: {backend}",
   useRecommended: "{backend} kullan",
+  gpuAuto: "Otomatik ({name})",
+  gpuNotFound: "{name} (bulunamadı)",
   precision: "Hassasiyet",
   threads: "CPU iş parçacıkları",
   preventSleep: "Dönüştürme sırasında bilgisayarı uyanık tut",
@@ -349,6 +351,9 @@ export const tr: Dict = {
   f0EstimatorHelp:
     "AstraF0 daha hafiftir ve dosyası daha küçüktür. RMVPE önceki yöntemdir; dosyası (yaklaşık 180 MB) seçtiğinizde indirilir.",
   f0EstimatorPending: "{name} hazır olana kadar {other} kullanılır.",
+  featureDevice: "Konuşma analizi (HuBERT)",
+  featureDeviceHelp:
+    "NPU konuşma analizini üstlenebilir; böylece GPU'da başka işler (örneğin oyunlar) için daha fazla yer kalır. Ses modeli her zaman GPU'da çalışır. NPU ile ilk başlatma ve parça ya da bağlam uzunluğu değiştirildikten sonraki ilk başlatma daha uzun sürer, çünkü analiz modeli NPU için derlenir.",
   liteMode: "Hafif mod",
   liteModeOriginal: "Orijinal",
   liteMode1: "Hafif mod 1",

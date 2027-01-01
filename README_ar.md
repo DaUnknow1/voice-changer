@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 مغيّر صوت يعمل في الوقت الفعلي ويستخدم الذكاء الاصطناعي. يعمل بمحرك استدلال خاص به دون Python أو PyTorch،
-وحجم كل حزمة تنزيل نحو 10 MB. يعمل على CPU وحده، ومع GPU يقلّ التأخير.
+وحجم كل حزمة تنزيل نحو 10 MB (نحو 57 MB على Windows لأنها تتضمن بيئة تشغيل OpenVINO لوحدات NPU من Intel). يعمل على CPU وحده، ومع GPU يقلّ التأخير.
 
 الإصدار v3 أُعيدت كتابته من جديد. وهو غير متوافق مع إعدادات v2 وما قبله ولا مع بياناته ولا مع API الخاص به.
 
@@ -87,7 +87,7 @@
 
 | نظام التشغيل | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (لا توجد حزمة؛ يُشغَّل من المصدر) | 8.4 MB |
 
@@ -150,6 +150,12 @@
 اختر الواجهة الخلفية من «خيارات أخرى» ← «إعدادات متقدمة». لا تُعرض إلا الواجهات الخلفية التي تدعمها الحزمة المنزَّلة.
 
 - **Windows (DirectML)** و **macOS (Metal)** لا يحتاجان إلى أي إعداد إضافي.
+- **اختيار GPU على Windows**: مع الواجهة الخلفية DirectML، يحدّد الخيار «GPU» في «إعدادات متقدمة» أي GPU يُستخدم. يستخدم «تلقائي» أول GPU.
+- **NPU من Intel (Windows 11؛ تجريبي، متوقف افتراضيًا)**: مع الواجهة الخلفية DirectML، اضبط «تحليل الكلام (HuBERT)» في «إعدادات متقدمة» على
+  «NPU» لتشغيل HuBERT على NPU في معالج Intel Core Ultra. يبقى نموذج الصوت على GPU. يلزم
+  [برنامج تشغيل Intel NPU](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html) محدَّث
+  و [حزمة Visual C++ 2015-2022 القابلة لإعادة التوزيع (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). يستغرق التشغيل الأول وقتًا أطول لأن
+  النموذج يُترجَم من أجل NPU. لم يُختبر ذلك بعد على عتاد NPU حقيقي.
 - **استخدام DirectML على Windows 10** يحتاج إلى ملف `DirectML.dll` أحدث تضيفه بنفسك. الملف المرفق مع Windows 10 قديم جدًا،
   ويفشل بدء التحويل بالخطأ `DMLCreateDevice1 failed`. افتح [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) على NuGet، وانقر على
   «Download package»، ثم غيّر امتداد ملف `.nupkg` الذي نزّلته إلى `.zip` واستخرجه، وانسخ `bin\x64-win\DirectML.dll` إلى المجلد

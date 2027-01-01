@@ -80,6 +80,8 @@ export const zh: Dict = {
   backendUnavailable: "不可用",
   recommendedBackend: "本机推荐:{backend}",
   useRecommended: "使用 {backend}",
+  gpuAuto: "自动 ({name})",
+  gpuNotFound: "{name} (未找到)",
   precision: "精度",
   threads: "CPU 线程数",
   preventSleep: "转换期间阻止电脑休眠",
@@ -328,6 +330,9 @@ export const zh: Dict = {
   f0Estimator: "音高估计 (F0)",
   f0EstimatorHelp: "AstraF0 计算更轻,文件也更小。RMVPE 是以前的方式,选择时会下载其文件 (约 180 MB)。",
   f0EstimatorPending: "在 {name} 准备好之前,使用 {other}。",
+  featureDevice: "语音分析 (HuBERT)",
+  featureDeviceHelp:
+    "NPU 可以接管语音分析,让 GPU 留出更多余量 (例如用于游戏)。语音模型始终在 GPU 上运行。使用 NPU 时,首次启动以及更改分块长度或上下文长度后的首次启动需要更长时间,因为要为 NPU 编译分析模型。",
   liteMode: "轻量模式",
   liteModeOriginal: "原始",
   liteMode1: "轻量模式 1",

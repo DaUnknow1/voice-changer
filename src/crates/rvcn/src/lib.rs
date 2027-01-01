@@ -7,6 +7,7 @@
 //!   (`out_sample_rate`、既定はモデルのレート) が返る。周波数変換・チャンクへの分割・SOLA・クロスフェードはエンジンの中。
 //!   CPU / TensorRT / DirectML / Metal で同じ API。
 //! - [`backends`]: この環境で使えるバックエンドの一覧 (使えない場合は理由つき)。
+//! - [`backend_devices`]: バックエンドが使える GPU の一覧。[`npu_status`]: NPU で HuBERT を動かせるか。
 //! - [`probe_model`]: 声のモデル (.pth) のサンプルレート・F0 の有無・話者数・特徴抽出モデルの種類だけを読む (エンジンは作らない)。
 //! - [`probe_index`]: index ファイルの検査。
 //!
@@ -133,6 +134,31 @@ impl LiteMode {
     }
 }
 
+/// 特徴抽出モデル (HuBERT) を動かす場所。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum FeatureDevice {
+    /// ほかの段と同じ、バックエンドのデバイス。
+    #[default]
+    Backend,
+    /// Intel の NPU (OpenVINO)。DirectML バックエンドだけ (ほかは [`Error::Unsupported`])。声のモデルは GPU のまま。
+    /// 使えるかは [`npu_status`]。最初の作成は、モデルを NPU 向けにコンパイルするので時間がかかる。
+    Npu,
+}
+
+impl FeatureDevice {
+    pub fn name(self) -> &'static str {
+        match self {
+            FeatureDevice::Backend => "backend",
+            FeatureDevice::Npu => "npu",
+        }
+    }
+    pub fn from_name(name: &str) -> Option<FeatureDevice> {
+        [FeatureDevice::Backend, FeatureDevice::Npu]
+            .into_iter()
+            .find(|d| d.name() == name)
+    }
+}
+
 /// エンジンの構成。`Default` は CPU / チャンク 0.08 秒 / コンテキスト 0.4 秒 / 4 スレッド (パスは空)。
 /// 長さは秒で、0.01 (10 ms) の倍数でなければエラー。「即時」と書いた項目は動作中に変えられる。それ以外は作り直し。
 #[derive(Clone, Debug, PartialEq)]
@@ -180,8 +206,10 @@ pub struct Config {
     pub protect: f32,
     pub f0_mode: F0Mode,
     pub precision: Precision,
-    /// GPU の番号 (None: 既定のデバイス)。
+    /// GPU の番号 ([`DeviceInfo::index`]。None: 既定のデバイス)。
     pub device: Option<u32>,
+    /// HuBERT を動かす場所 (既定: `Backend`)。
+    pub feature_device: FeatureDevice,
     /// CPU スレッド数 (CPU: 全段、Metal: RMVPE、その他: 無視)。
     pub threads: u32,
     /// スレッドごとの論理 CPU (空なら固定しない)。`threads` 個以上あるときだけ使う。
@@ -216,6 +244,7 @@ impl Default for Config {
             f0_mode: F0Mode::Rolling,
             precision: Precision::Default,
             device: None,
+            feature_device: FeatureDevice::Backend,
             threads: 4,
             cpus: Vec::new(),
             spin_us: None,
@@ -252,6 +281,8 @@ pub struct Info {
     pub join_crossfade_sec: f64,
     /// true: 特徴を因果的 HuBERT で計算している ([`LiteMode::Lite2`] で、バックエンドが CPU のとき)。
     pub causal_hubert: bool,
+    /// HuBERT を動かしている場所。
+    pub feature_device: FeatureDevice,
     /// エンジンが加える遅延 (秒) = クロスフェード + SOLA + 周波数変換の遅延。チャンクをためる時間と処理時間は別。
     pub latency_sec: f64,
     /// 入力側 / 出力側の周波数変換の群遅延 (秒。変換なしなら 0)。
@@ -388,6 +419,16 @@ fn last_error() -> String {
         .into_owned()
 }
 
+/// 構造体の中の NUL 終端の文字列。
+fn c_text(text: &[c_char]) -> String {
+    let bytes: Vec<u8> = text
+        .iter()
+        .take_while(|&&c| c != 0)
+        .map(|&c| c as u8)
+        .collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 fn check(code: i32) -> Result<()> {
     if code == sys::RVCN_OK {
         Ok(())
@@ -404,7 +445,7 @@ fn c_path(path: &Path) -> Result<CString> {
         .map_err(|_| Error::Argument(format!("path contains NUL: {}", path.display())))
 }
 
-/// エンジン (librvcn) の ABI バージョン。この crate は 7 を前提にしている。
+/// エンジン (librvcn) の ABI バージョン。この crate は 8 を前提にしている。
 pub fn abi_version() -> i32 {
     // SAFETY: 引数なしの純粋な関数。
     unsafe { sys::rvcn_abi_version() }
@@ -512,6 +553,83 @@ pub fn backend_status(backend: Backend) -> BackendStatus {
         available: ok == 1,
         reason,
     }
+}
+
+/// バックエンドが使える GPU。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceInfo {
+    /// [`Config::device`] に渡す番号。GPU やモニタの着脱、再起動で変わりうる。
+    pub index: u32,
+    pub name: String,
+    /// PCI のベンダー ID (0x8086: Intel、0x10de: NVIDIA、0x1002: AMD)。
+    pub vendor_id: u32,
+    /// GPU 専用のメモリ (バイト。CPU 内蔵の GPU では小さい)。
+    pub memory_bytes: u64,
+}
+
+/// バックエンドが使える GPU の一覧 ([`Config::device`] の番号の順)。呼ぶたびに調べる (デバイスは作らない)。
+/// 一覧を出さないバックエンド (DirectML 以外) と、調べるのに失敗したときは空。
+pub fn backend_devices(backend: Backend) -> Vec<DeviceInfo> {
+    const CAPACITY: usize = 32;
+    // SAFETY: 全ビット 0 が有効な値の、ただのデータ。
+    let mut raw: [sys::rvcn_device_info; CAPACITY] = unsafe { std::mem::zeroed() };
+    // SAFETY: 書き込み先とその個数を渡す。
+    let n = unsafe { sys::rvcn_backend_devices(backend.id(), raw.as_mut_ptr(), CAPACITY as i32) };
+    // 戻り値は GPU の総数で、渡した個数より大きいことがある (take は配列の長さで止まる)
+    raw.iter()
+        .take(n.max(0) as usize)
+        .zip(0..)
+        .map(|(d, index)| DeviceInfo {
+            index,
+            name: c_text(&d.name),
+            vendor_id: d.vendor_id,
+            memory_bytes: d.dedicated_bytes,
+        })
+        .collect()
+}
+
+/// NPU で HuBERT を動かせるか ([`FeatureDevice::Npu`])。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NpuStatus {
+    pub available: bool,
+    /// OpenVINO が同梱されているか (false: このビルドに入っていない、または実行ファイルの隣に openvino フォルダが無い)。
+    pub packaged: bool,
+    /// NPU の名前 (使えるときだけ)。
+    pub name: Option<String>,
+    /// 使えない理由 (使える場合は空)。
+    pub reason: String,
+}
+
+/// NPU の状態。最初の呼び出しで OpenVINO を読み込む (1 秒ほどかかることがある) ので、結果はプロセスの終わりまで使い回す。
+pub fn npu_status() -> NpuStatus {
+    static STATUS: std::sync::OnceLock<NpuStatus> = std::sync::OnceLock::new();
+    STATUS
+        .get_or_init(|| {
+            let mut name = [0 as c_char; 256];
+            let mut reason = [0 as c_char; 1024];
+            // SAFETY: 書き込み先とその長さを渡す。openvino_dir の NULL は既定の場所。
+            let code = unsafe {
+                sys::rvcn_npu_status(
+                    std::ptr::null(),
+                    name.as_mut_ptr(),
+                    name.len(),
+                    reason.as_mut_ptr(),
+                    reason.len(),
+                )
+            };
+            let available = code == 1;
+            NpuStatus {
+                available,
+                packaged: code != sys::RVCN_ERR_UNSUPPORTED,
+                name: available.then(|| c_text(&name)),
+                reason: if available {
+                    String::new()
+                } else {
+                    c_text(&reason)
+                },
+            }
+        })
+        .clone()
 }
 
 /// 声のモデルが学習に使った特徴抽出モデル (HuBERT base の重み)。ネットワークの形はどれも同じで、値だけが違う。
@@ -731,6 +849,11 @@ impl Engine {
             c.causal_hubert_path = causal_hubert
                 .as_ref()
                 .map_or(std::ptr::null(), |p| p.as_ptr());
+            // openvino_dir は NULL のまま (実行ファイルと同じ場所の openvino フォルダ)
+            c.feature_device = match config.feature_device {
+                FeatureDevice::Backend => sys::RVCN_FEATURE_DEVICE_BACKEND,
+                FeatureDevice::Npu => sys::RVCN_FEATURE_DEVICE_NPU,
+            };
             let mut raw = std::ptr::null_mut();
             let code = sys::rvcn_stream_create(&c, &mut raw);
             if code != sys::RVCN_OK {
@@ -759,15 +882,6 @@ impl Engine {
             check(sys::rvcn_stream_get_info(raw.as_ptr(), &mut i))?;
             i
         };
-        let description = {
-            let bytes: Vec<u8> = info
-                .description
-                .iter()
-                .take_while(|&&c| c != 0)
-                .map(|&c| c as u8)
-                .collect();
-            String::from_utf8_lossy(&bytes).into_owned()
-        };
         Ok(Info {
             backend,
             model_sample_rate: info.model_sample_rate.max(0) as u32,
@@ -790,11 +904,15 @@ impl Engine {
             },
             join_crossfade_sec: info.join_crossfade_sec,
             causal_hubert: info.causal_hubert != 0,
+            feature_device: match info.feature_device {
+                sys::RVCN_FEATURE_DEVICE_NPU => FeatureDevice::Npu,
+                _ => FeatureDevice::Backend,
+            },
             latency_sec: info.latency_sec,
             resample_delay_in_sec: info.resample_delay_in_sec,
             resample_delay_out_sec: info.resample_delay_out_sec,
             build_ms: info.build_ms,
-            description,
+            description: c_text(&info.description),
             index_loaded: info.index_loaded != 0,
             index_vectors: info.index_vectors.max(0) as u64,
             index_lists: info.index_lists.max(0) as u64,

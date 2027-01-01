@@ -32,6 +32,11 @@ fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| manifest.join("../../engines/rvc"));
     let engine = engine.canonicalize().unwrap_or(engine);
+    // Windows の上でのビルド: canonicalize が付ける `\\?\` を外す (付いたままだと clang が `/` を含むインクルードを開けない)
+    let engine = match engine.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(p) => PathBuf::from(p),
+        None => engine,
+    };
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let env_abi = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();

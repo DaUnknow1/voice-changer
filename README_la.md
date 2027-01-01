@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 Programma quod vocem ope AI statim convertit. Propria machina inferendi currit, sine Python et sine PyTorch, et
-quaeque sarcina depromenda circiter 10 MB est. Sola CPU currit; cum GPU mora brevior est.
+quaeque sarcina depromenda circiter 10 MB est (pro Windows circiter 57 MB, quia OpenVINO pro NPU Intel continet). Sola CPU currit; cum GPU mora brevior est.
 
 v3 ex integro rescripta est. Cum optionibus, datis et API editionis v2 priorumque non congruit.
 
@@ -89,7 +89,7 @@ Magnitudo fasciculi quem depromis. Pro v1 hae sunt sarcinae in mensura supra scr
 
 | OS | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (sarcina nulla; ex fonte currit) | 8.4 MB |
 
@@ -152,6 +152,12 @@ dum tempus tractationis in «Efficacia» infra longitudinem segmenti manet.
 Machinam computandi elige in «Plures optiones» → «Optiones provectae». Eae tantum ostenduntur quas sarcina deprompta sustinet.
 
 - **Windows (DirectML)** et **macOS (Metal)** nulla alia praeparatione egent.
+- **GPU in Windows eligere**: cum machina DirectML, «GPU» in «Optionibus provectis» statuit quae GPU adhibeatur. «Sponte» primam adhibet.
+- **NPU Intel (Windows 11; experimentale, initio non adhibetur)**: cum machina DirectML, pone «Analysis sermonis (HuBERT)» in «Optionibus
+  provectis» ad «NPU», ut HuBERT in NPU processoris Intel Core Ultra currat. Exemplar vocis in GPU manet. Requiruntur
+  [agitator NPU Intel](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html) recens et
+  [Visual C++ 2015-2022 Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). Primum initium diutius durat, quia exemplar ad NPU
+  compilatur. In vera NPU nondum probatum est.
 - **DirectML in Windows 10** recentiorem `DirectML.dll` requirit, quam ipse addere debes. Ea quae cum Windows 10 traditur nimis vetus est,
   et conversio incipiens errore `DMLCreateDevice1 failed` deficit. Aperi [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) apud NuGet, preme
   "Download package", fasciculi `.nupkg` deprompti extensionem in `.zip` muta, eum explica, et `bin\x64-win\DirectML.dll` in eum folliculum transcribe

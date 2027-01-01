@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import type { BackendName, F0Estimator, GpuRuntimeInfo, LiteMode, Precision } from "../api/types";
+import type {
+  BackendName,
+  F0Estimator,
+  FeatureDevice,
+  GpuRuntimeInfo,
+  LiteMode,
+  Precision,
+} from "../api/types";
 import { Dialog } from "../components/Dialog";
 import { RangeSlider, Rows, Slider } from "../components/Slider";
 import { DeviceErrorNotice, DeviceSelect, ExclusiveCheck, useMonitorBlocked } from "./Controls";
@@ -357,7 +364,7 @@ export function AudioDialog(props: { onClose: () => void }) {
   );
 }
 
-/** バックエンド、精度、スレッド数、スリープの抑止、GPU キャッシュ。 */
+/** バックエンド、GPU、精度、音声の分析の実行先、スレッド数、スリープの抑止、GPU キャッシュ。 */
 export function AdvancedDialog(props: { onClose: () => void }) {
   const t = useT();
   const info = useStore((s) => s.info);
@@ -432,6 +439,7 @@ export function AdvancedDialog(props: { onClose: () => void }) {
             </span>
           ))}
       </label>
+      <GpuDeviceField />
       <GpuRuntimeSection />
       <label className="field">
         <span>{t("precision")}</span>
@@ -465,6 +473,7 @@ export function AdvancedDialog(props: { onClose: () => void }) {
           ) : null}
         </label>
       ) : null}
+      <FeatureDeviceField />
       {g.lite_mode !== undefined ? (
         <label className="field">
           <span>{t("liteMode")}</span>
@@ -567,6 +576,89 @@ export function AdvancedDialog(props: { onClose: () => void }) {
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * 使う GPU の選択 (directml だけ)。GPU の並びは起動のたびに変わりうるので、番号と名前を一緒に保存し、名前を優先して照合する。
+ * 同じ名前の GPU が複数あっても区別できるよう、選択肢の値は番号にする。古いサーバ (devices が無い) では何も出さない。
+ */
+function GpuDeviceField() {
+  const t = useT();
+  const g = useStore((s) => s.settings?.global);
+  const devices = useStore((s) => s.info?.backends.find((b) => b.name === "directml")?.devices);
+  const first = devices?.[0];
+  if (!g || g.backend !== "directml" || !devices || !first) return null;
+  const saved = g.gpu_device;
+  const savedName = g.gpu_device_name ?? null;
+  const same = devices.find((d) => d.index === saved);
+  const current =
+    savedName === null || same?.name === savedName ? same : devices.find((d) => d.name === savedName);
+  // 内蔵 GPU の専用メモリは 128 MB などの小さい値で、実際に使える量ではないので出さない
+  const memory = (n: number) => (n >= 512 * 2 ** 20 ? ` (${Number((n / 2 ** 30).toFixed(1))} GB)` : "");
+  return (
+    <label className="field">
+      <span>GPU</span>
+      <select
+        value={saved === null ? "auto" : (current?.index ?? "missing")}
+        data-testid="gpu-device"
+        onChange={(e) => {
+          const d = devices.find((x) => String(x.index) === e.target.value);
+          void actions.patch({ gpu_device: d?.index ?? null, gpu_device_name: d?.name ?? null });
+        }}
+      >
+        <option value="auto">{t("gpuAuto", { name: first.name })}</option>
+        {devices.map((d) => (
+          <option key={d.index} value={d.index}>
+            {d.index + 1}. {d.name}
+            {memory(d.memory_bytes)}
+          </option>
+        ))}
+        {saved !== null && !current ? (
+          <option value="missing" disabled>
+            {t("gpuNotFound", { name: savedName ?? `GPU ${saved + 1}` })}
+          </option>
+        ) : null}
+      </select>
+      <span className="muted small">{t("rebuildNote")}</span>
+    </label>
+  );
+}
+
+/**
+ * 音声の分析 (HuBERT) を GPU と NPU のどちらで行うか (directml だけ)。NPU 用のライブラリが配布物に無いときと、古いサーバでは
+ * 何も出さない (NPU が選ばれているときだけは、GPU に戻せるように出す)。
+ */
+function FeatureDeviceField() {
+  const t = useT();
+  const g = useStore((s) => s.settings?.global);
+  const npu = useStore((s) => s.info?.npu);
+  if (!g || g.backend !== "directml" || g.feature_device === undefined || !npu) return null;
+  const selected = g.feature_device === "npu";
+  if (!npu.packaged && !selected) return null;
+  return (
+    <label className="field">
+      <span>{t("featureDevice")}</span>
+      <select
+        value={g.feature_device}
+        data-testid="feature-device"
+        onChange={(e) => void actions.patch({ feature_device: e.target.value as FeatureDevice })}
+      >
+        <option value="backend">GPU</option>
+        <option value="npu" disabled={!npu.available}>
+          NPU{npu.name ? ` (${npu.name})` : ""}
+          {npu.available ? "" : ` (${t("backendUnavailable")})`}
+        </option>
+      </select>
+      <span className="muted small">
+        {t("featureDeviceHelp")} {t("rebuildNote")}
+      </span>
+      {!npu.available && npu.reason ? (
+        <span className={selected ? "notice small" : "muted small"} data-testid="npu-reason">
+          {t("backendReason", { name: "NPU", reason: npu.reason })}
+        </span>
+      ) : null}
+    </label>
   );
 }
 
@@ -738,7 +830,10 @@ export function ServerInfoDialog(props: { onClose: () => void }) {
             ))}
         </dd>
         <dt>{t("engine")}</dt>
-        <dd>{status?.engine?.description ?? "—"}</dd>
+        <dd>
+          {status?.engine?.description ?? "—"}
+          {status?.engine?.feature_device === "npu" ? <div>{t("featureDevice")}: NPU</div> : null}
+        </dd>
         <dt>{t("audioClient")}</dt>
         <dd data-testid="info-ws">
           {status?.ws

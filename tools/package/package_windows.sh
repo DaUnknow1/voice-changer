@@ -3,11 +3,15 @@
 # Linux から llvm-mingw でクロスビルドする (サーバは src/apps/vcclient-server/tools/build_windows.sh と同じ設定)。
 #   tools/package/package_windows.sh
 # 要るもの: Rust と target x86_64-pc-windows-gnu、llvm-mingw (既定: <repo>/sdk/llvm-mingw/*。LLVM_MINGW=<dir> で変更)、
-#           node + pnpm、zip。
+#           node + pnpm、zip。OpenVINO のために curl、sha256sum、python3。
 # エンジン (CPU + DirectML) はサーバの exe に静的リンクされる (追加の DLL なし。DirectML.dll は Windows 付属のものを実行時に読む)。
 # ウィンドウ (vcclient-app.exe) には WebView2Loader.dll が要る (同じフォルダに置く)。
-# 環境変数: VCCLIENT_SKIP_GUI=1、VCCLIENT_BUILD_PREFIX (ビルドの前に付けるコマンド)
+# HuBERT を Intel の NPU で動かすための OpenVINO (Apache-2.0) は、PyPI の wheel から取り出して openvino/ に置く (openvino.sh)。
+# 無くても、NPU 以外は動く。
+# 環境変数: VCCLIENT_SKIP_GUI=1、VCCLIENT_SKIP_OPENVINO=1 (openvino/ なしの配布物にする)、
+#           VCCLIENT_OPENVINO_WHEEL=<取得してある wheel>、VCCLIENT_BUILD_PREFIX (ビルドの前に付けるコマンド)
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/openvino.sh"
 NAME=vcclient-$VERSION-windows-x86_64
 STAGE=$OUT/$NAME
 TARGET=x86_64-pc-windows-gnu
@@ -25,6 +29,8 @@ mkdir -p "$STUBS"
 for l in gcc gcc_eh; do [ -f "$STUBS/lib$l.a" ] || llvm-ar rc "$STUBS/lib$l.a"; done
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-L native=$STUBS -C link-arg=-static -C link-arg=-l:libunwind.a"
 unset RUSTFLAGS CXX CC
+# 取得に失敗したときに早く終わるように、ビルドの前に取得する
+if [ "${VCCLIENT_SKIP_OPENVINO:-}" != 1 ]; then fetch_openvino; fi
 build_gui
 (cd "$APPS/vcclient-server" && $RUN cargo build --release --locked --target $TARGET --features directml --bin vcclient-server)
 (cd "$APPS/gui/src-tauri" && $RUN cargo build --release --locked --target $TARGET)
@@ -33,6 +39,18 @@ cp "$APPS/gui/src-tauri/target/$TARGET/release/vcclient-app.exe" \
   "$APPS/gui/src-tauri/target/$TARGET/release/WebView2Loader.dll" "$STAGE/"
 llvm-strip --strip-debug -o "$STAGE/vcclient-server.exe" "$APPS/vcclient-server/target/$TARGET/release/vcclient-server.exe"
 llvm-strip --strip-debug "$STAGE/vcclient-app.exe"
+if [ "${VCCLIENT_SKIP_OPENVINO:-}" != 1 ]; then
+  add_openvino "$STAGE"
+  cat >> "$STAGE/THIRD-PARTY-LICENSES.txt" <<EOF
+==============================================================================
+OpenVINO Runtime $OPENVINO_VERSION (the folder "openvino")
+License: Apache-2.0
+https://github.com/openvinotoolkit/openvino
+Unmodified files of the package "openvino" on PyPI. The license and the notices of
+the third-party software in it are in the folder openvino/licenses.
+
+EOF
+fi
 # サーバの exe にマニフェスト (文字コードを UTF-8 にする指定) が入っていること
 if ! grep -a -q "<activeCodePage" "$STAGE/vcclient-server.exe"; then
   echo "vcclient-server.exe has no activeCodePage manifest" >&2

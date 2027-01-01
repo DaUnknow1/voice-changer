@@ -9,7 +9,7 @@
 [日本語](README.md) | [English](README_en.md) | [한국어](README_ko.md) | [中文](README_zh.md) | [Deutsch](README_de.md) | [Español](README_es.md) | [Français](README_fr.md) | [Italiano](README_it.md) | [Русский](README_ru.md) | [Ελληνικά](README_el.md) | [Türkçe](README_tr.md) | [العربية](README_ar.md) | [Bahasa Melayu](README_ms.md) | [Latina](README_la.md)
 
 Yapay zekâ kullanan, gerçek zamanlı bir ses değiştirici. Python veya PyTorch gerektirmeden kendi çıkarım motoruyla çalışır ve
-her indirme yaklaşık 10 MB'tır. Yalnızca CPU ile de çalışır; GPU kullanıldığında gecikme azalır.
+her indirme yaklaşık 10 MB'tır (Windows'ta, Intel NPU'lar için OpenVINO çalışma zamanını içerdiğinden yaklaşık 57 MB). Yalnızca CPU ile de çalışır; GPU kullanıldığında gecikme azalır.
 
 v3 baştan yazılmıştır. v2 ve önceki sürümlerin ayarları, verileri ve API'siyle uyumlu değildir.
 
@@ -88,7 +88,7 @@ dönüşümü dâhildir). Dönüştürülen sesi duyana kadar geçen süre (geci
 
 | İşletim sistemi | v1 | v3 |
 |---|---:|---:|
-| Windows | 3,193 MB | 10.9 MB |
+| Windows | 3,193 MB | ~57 MB |
 | Mac | 808 MB | 6.8 MB |
 | Linux | (paket yok; kaynak koddan çalışır) | 8.4 MB |
 
@@ -151,6 +151,13 @@ parça uzunluğunun altında kaldığı sürece dönüştürme kesintisiz sürer
 Arka ucu "Diğer seçenekler" → "Gelişmiş ayarlar" bölümünden seçin. Yalnızca indirdiğiniz sürümün desteklediği arka uçlar listelenir.
 
 - **Windows (DirectML)** ve **macOS (Metal)** ek kurulum gerektirmez.
+- **Windows'ta GPU seçimi**: DirectML arka ucunda, "Gelişmiş ayarlar" bölümündeki "GPU" hangi GPU'nun kullanılacağını belirler.
+  "Otomatik" ilk GPU'yu kullanır.
+- **Intel NPU (Windows 11; deneysel, varsayılan olarak kapalı)**: DirectML arka ucunda, HuBERT'i bir Intel Core Ultra işlemcinin NPU'sunda
+  çalıştırmak için "Gelişmiş ayarlar" bölümündeki "Konuşma analizi (HuBERT)" ayarını "NPU" yapın. Ses modeli GPU'da çalışmaya devam eder.
+  Güncel bir [Intel NPU sürücüsü](https://www.intel.com/content/www/us/en/download/794734/intel-npu-driver-windows.html) ve
+  [Visual C++ 2015-2022 Yeniden Dağıtılabilir Paketi (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe) gerekir. Model NPU için derlendiğinden
+  ilk başlatma daha uzun sürer. Henüz gerçek NPU donanımında denenmemiştir.
 - **Windows 10'da DirectML** için daha yeni bir `DirectML.dll` dosyasını kendiniz eklemeniz gerekir. Windows 10 ile gelen dosya çok eskidir
   ve dönüştürme başlatıldığında `DMLCreateDevice1 failed` hatası alınır. NuGet'te [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) sayfasını açın,
   "Download package" bağlantısına tıklayın, indirilen `.nupkg` dosyasının uzantısını `.zip` yapıp arşivi çıkarın ve `bin\x64-win\DirectML.dll` dosyasını
