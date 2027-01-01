@@ -1,0 +1,86 @@
+# Temporary: numeric comparison of the HSVC generator with the reference, and the existing tests.  Removed afterwards.
+name: hsvc-check
+on:
+  push:
+    branches: [hsvc-support]
+permissions:
+  contents: read
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-18 cmake
+      - name: build
+        run: |
+          cmake -S src/engines/rvc -B build -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+          cmake --build build -j4 -- -k 2>&1 | tee build.log
+          ! grep -E "(hsvc|fft|rng|pipeline|rvcn_stream|rvcn_c)[a-z_]*\.(hpp|cpp).*warning" build.log
+      - name: HSVC against the reference
+        if: ${{ !cancelled() }}
+        run: |
+          build/rvcn_hsvc_check src/engines/rvc/tools/hsvc_fixture --threads 4
+          build/rvcn_hsvc_check src/engines/rvc/tools/hsvc_fixture --threads 1 | tail -1
+          build/rvcn_hsvc_check --time src/engines/rvc/tools/hsvc_fixture/model_48000.pth
+      - name: existing checks without models
+        if: ${{ !cancelled() }}
+        run: |
+          build/rvcn_sola --check
+          build/rvcn_resample --check
+          build/rvcn_voicing /tmp/tiny.index
+      - name: HSVC with address and undefined-behaviour checks
+        if: ${{ !cancelled() }}
+        run: |
+          arch="-mavx2 -mfma -mf16c"; [ "$(uname -m)" = aarch64 ] && arch="-march=armv8-a"
+          clang++-18 -std=c++20 -O1 -g $arch -ffp-contract=off -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Isrc/engines/rvc/include src/engines/rvc/tools/rvcn_hsvc_check.cpp -o asan -pthread
+          ./asan src/engines/rvc/tools/hsvc_fixture --threads 2 | tail -3
+  windows-syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: llvm-mingw
+        run: |
+          name=llvm-mingw-20240619-ucrt-ubuntu-20.04-x86_64
+          curl -fsSL -o /tmp/llvm-mingw.tar.xz "https://github.com/mstorsjo/llvm-mingw/releases/download/20240619/$name.tar.xz"
+          echo "27d33157cc252c29ad6f777a96a0d94176fea1b534ff09b5071485def143b90e  /tmp/llvm-mingw.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/llvm-mingw.tar.xz -C "$RUNNER_TEMP"
+          echo "M=$RUNNER_TEMP/$name/bin" >> "$GITHUB_ENV"
+      - name: warnings of the DirectML backend
+        run: |
+          cd src/engines/rvc
+          for f in rvcn_directml_backend rvcn_stream rvcn_c; do
+            $M/x86_64-w64-mingw32-clang++ -std=c++20 -O2 -mavx2 -mfma -mf16c -ffp-contract=off -Wall -Wextra -DNDEBUG -DRVCN_WITH_DIRECTML \
+              -Iinclude -Isrc -isystem third_party/DirectX-Headers -isystem third_party/DirectX-Headers/include -c src/$f.cpp -o /tmp/$f.o 2>&1 | tee -a log
+          done
+          ls /tmp/*.o
+          ! grep -E "(hsvc|fft|rng|pipeline|rvcn_stream|rvcn_c|rvcn_directml)[a-z_]*\.(hpp|cpp).*(warning|error)" log
+  rust:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-18 pkg-config libasound2-dev
+      - run: rustup toolchain install 1.96.1 --profile minimal -c rustfmt -c clippy && rustup default 1.96.1
+      - name: format
+        run: for d in crates/rvcn apps/server-core apps/vcclient-server; do (cd src/$d && cargo fmt --check) || bad=1; done; [ -z "$bad" ]
+      - name: tests
+        if: ${{ !cancelled() }}
+        run: for d in crates/rvcn apps/server-core apps/vcclient-server; do (cd src/$d && cargo test --no-fail-fast) || bad=1; done; [ -z "$bad" ]
+  gui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 10.28.1 }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - run: cd src/apps/gui && pnpm install --frozen-lockfile
+      - run: cd src/apps/gui && pnpm typecheck
+      - run: cd src/apps/gui && pnpm lint
+        if: ${{ !cancelled() }}
+      - run: cd src/apps/gui && pnpm format:check
+        if: ${{ !cancelled() }}
