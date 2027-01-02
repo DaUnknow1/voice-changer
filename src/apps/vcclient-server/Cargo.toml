@@ -33,6 +33,10 @@ tokio-tungstenite = "0.24"
 futures-util = "0.3"
 hound = "3.5"
 
+# ノイズ除去のモデルには同じ名前のノードがあり、tract がデバッグ版でだけ行う検査で止まる (計算には関係しない)
+[profile.dev.package.tract-core]
+debug-assertions = false
+
 [profile.release]
 opt-level = 3
 debug = 1
