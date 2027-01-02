@@ -568,9 +568,7 @@ function PitchMatch({ modelId, target, disabled }: { modelId: string; target: nu
   const hz = useStore((s) => s.status?.input_pitch?.hz ?? null);
   const running = useStore((s) => s.status?.state === "running");
   const shift =
-    hz !== null && target > 0
-      ? Math.max(-24, Math.min(24, Math.round(12 * Math.log2(target / hz))))
-      : null;
+    hz !== null && target > 0 ? Math.max(-24, Math.min(24, Math.round(12 * Math.log2(target / hz)))) : null;
   const save = (v: number) => {
     const next = v > 0 ? Math.max(40, Math.min(1000, Math.round(v))) : 0;
     if (next !== target) void actions.patch({ voice_pitch_hz: next });
@@ -594,9 +592,7 @@ function PitchMatch({ modelId, target, disabled }: { modelId: string; target: nu
               {t("pitchMatch")}
               {shift !== null ? ` (${shift > 0 ? "+" : ""}${shift})` : ""}
             </button>
-            {hz !== null && target <= 0 ? (
-              <span className="muted small">{t("pitchNeedsVoice")}</span>
-            ) : null}
+            {hz !== null && target <= 0 ? <span className="muted small">{t("pitchNeedsVoice")}</span> : null}
           </span>
         )}
       </FieldRow>
