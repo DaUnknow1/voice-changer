@@ -1,0 +1,41 @@
+# Temporary: tests and GUI checks for the pitch detection.  Removed afterwards.
+name: pitch-check
+on:
+  push:
+    branches: [pitch-detect]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: format, run: "cd src/apps/server-core && cargo fmt && git diff --exit-code" }
+          - { name: server-core, run: "cd src/apps/server-core && cargo test --no-fail-fast" }
+          - { name: vcclient-server, run: "cd src/apps/vcclient-server && cargo test --no-fail-fast" }
+          - { name: clippy, run: "cd src/apps/server-core && cargo clippy --all-targets > /tmp/c 2>&1; tail -3 /tmp/c; ! grep -B6 -A14 -E -- '--> src/(pitch|denoise).rs' /tmp/c" }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-18 pkg-config libasound2-dev
+      - run: rustup toolchain install 1.96.1 --profile minimal -c rustfmt -c clippy && rustup default 1.96.1
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && matrix.name == 'format' }}
+        with: { name: locks, path: src/apps/server-core/src }
+  gui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 10.28.1 }
+      - uses: actions/setup-node@v7
+        with: { node-version: "24" }
+      - run: cd src/apps/gui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint
+      - run: cd src/apps/gui && pnpm exec prettier --write src && git diff --exit-code
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: gui, path: src/apps/gui/src }
