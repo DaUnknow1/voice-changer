@@ -199,9 +199,6 @@ fn on_cpu(model: &mut DfTract, noisy: &[f32], clean: &mut [f32]) -> Result<(), S
 const OLD_ERB: usize = 2;
 const OLD_SPEC: usize = 6;
 const GRU: [i64; 3] = [1, 5, 256];
-/// 平均の 2 乗がこれより小さいフレームが [`SILENT_FRAMES`] を超えて続いたら、無音を出す。
-const SILENCE: f32 = 1e-7;
-const SILENT_FRAMES: u32 = 5;
 
 /// ネットワークの入力: 帯域の特徴、スペクトルの特徴 (実部、虚部)、GRU の状態。
 type Inputs = [Vec<f32>; 3];
@@ -209,6 +206,8 @@ type Inputs = [Vec<f32>; 3];
 type Outputs = [Vec<f32>; 4];
 
 /// ネットワークの前後の計算。[`DfTract::process`] と同じことを、`frames` フレーム (10 ms 単位) まとめて行う。
+/// 無音も、そのまま計算する (あちらにある無音を飛ばす処理は、局所 SNR が 35 dB を超えたときしか働かず、モデルの出力の
+/// 上限が 35 dB なので、実際には働かない)。
 struct Batch {
     frames: usize,
     hop: usize,
@@ -226,8 +225,6 @@ struct Batch {
     state: DFState,
     /// 入力のスペクトル (前の `order - 1` フレームと、新しい `frames` フレーム)。
     spectrum: Vec<Complex32>,
-    silent: u32,
-    mute: Vec<bool>,
     inputs: Inputs,
     outputs: Outputs,
     feature: Vec<Complex32>,
@@ -253,8 +250,6 @@ impl Batch {
             fresh: model.df_states[0].clone(),
             state: model.df_states[0].clone(),
             spectrum: vec![Complex32::default(); (order - 1 + frames) * freqs],
-            silent: 0,
-            mute: vec![false; frames],
             inputs: [
                 vec![0.0; (OLD_ERB + frames) * bands],
                 vec![0.0; 2 * (OLD_SPEC + frames) * bins],
@@ -278,7 +273,6 @@ impl Batch {
     fn reset(&mut self) {
         self.state = self.fresh.clone();
         self.spectrum.fill(Complex32::default());
-        self.silent = 0;
         for v in &mut self.inputs {
             v.fill(0.0);
         }
@@ -306,20 +300,12 @@ impl Batch {
         re.copy_within(frames * bins.., 0);
         im.copy_within(frames * bins.., 0);
         for (t, x) in noisy.chunks_exact(hop).enumerate() {
-            let power = x.iter().map(|v| v * v).sum::<f32>() / hop as f32;
-            self.silent = if power < SILENCE {
-                self.silent.saturating_add(1)
-            } else {
-                0
-            };
-            self.mute[t] = self.silent > SILENT_FRAMES;
-            // 無音の間は移動平均を止める (動かすと、声が戻った直後の特徴が大きくずれる)
-            let alpha = if self.mute[t] { 1.0 } else { self.alpha };
             let s = &mut self.spectrum[(order - 1 + t) * freqs..][..freqs];
             self.state.analysis(x, s);
             let row = &mut erb[(OLD_ERB + t) * bands..][..bands];
-            self.state.feat_erb(s, alpha, row);
-            self.state.feat_cplx(&s[..bins], alpha, &mut self.feature);
+            self.state.feat_erb(s, self.alpha, row);
+            self.state
+                .feat_cplx(&s[..bins], self.alpha, &mut self.feature);
             let at = (OLD_SPEC + t) * bins;
             for (i, c) in self.feature.iter().enumerate() {
                 re[at + i] = c.re;
@@ -357,9 +343,6 @@ impl Batch {
                 }
             }
             self.state.synthesis(out, y);
-            if self.mute[t] {
-                y.fill(0.0);
-            }
         }
         Ok(())
     }
@@ -451,7 +434,7 @@ fn removed_match(noisy: &[f32], a: &[f32], b: &[f32], delay: usize) -> f32 {
     (ab / (aa * bb).sqrt()) as f32
 }
 
-/// 比べるときに使う音: 声に似た音 (高さの動く、区切れのある母音) と雑音。
+/// 比べるときに使う音: 声に似た音 (高さの動く、区切れのある母音) と雑音。途中に無音がある。
 fn test_sound(n: usize, rate: f32) -> Vec<f32> {
     use std::f32::consts::TAU;
     let (mut phase, mut seed) = (0f32, 1u32);
@@ -475,7 +458,11 @@ fn test_sound(n: usize, rate: f32) -> Vec<f32> {
             let open = (TAU * 3.0 * t).sin().max(0.0).sqrt();
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let noise = (seed >> 8) as f32 / (1 << 23) as f32 - 1.0;
-            0.12 * open * voice + 0.03 * noise
+            if (0.3..0.7).contains(&t) {
+                0.0
+            } else {
+                0.12 * open * voice + 0.03 * noise
+            }
         })
         .collect()
 }
@@ -601,39 +588,26 @@ mod tests {
         }
     }
 
-    /// 特徴は [`DfTract`] が作るものと同じ (1 フレームずつでも、まとめても)。無音のあとで平均がずれない。
+    /// 特徴は、まとめる数では変わらない。
     #[test]
     fn batch_features_do_not_depend_on_the_block() {
         let model = fresh_model();
-        let mut input = test_sound(48_000, 48_000.0);
-        input[24_000..36_000].fill(0.0);
+        let input = test_sound(48_000, 48_000.0);
         let features = |frames: usize| {
             let mut b = Batch::new(&model, frames);
-            let (mut all, mut out) = (Vec::new(), vec![0.0; frames * b.hop]);
+            let (bands, bins) = (b.bands, b.bins);
+            let (mut erb, mut re, mut out) = (Vec::new(), Vec::new(), vec![0.0; frames * b.hop]);
             for x in input.chunks_exact(frames * b.hop) {
-                let bands = b.bands;
                 b.process(x, &mut out, |i, _| {
-                    all.extend_from_slice(&i[0][OLD_ERB * bands..]);
+                    erb.extend_from_slice(&i[0][OLD_ERB * bands..]);
+                    re.extend_from_slice(&i[1][OLD_SPEC * bins..(OLD_SPEC + frames) * bins]);
                     Ok(())
                 })
                 .unwrap();
             }
-            all
+            (erb, re)
         };
-        let (one, many) = (features(1), features(25));
-        assert_eq!(one, many);
-        let peak = |from: usize, to: usize| {
-            one[from * 32..to * 32]
-                .iter()
-                .fold(0f32, |m, v| m.max(v.abs()))
-        };
-        // 無音のあと (75 フレーム目から) の特徴は、無音の前と同じくらいの大きさ
-        assert!(
-            peak(76, 100) < 1.3 * peak(0, 50),
-            "{} {}",
-            peak(76, 100),
-            peak(0, 50)
-        );
+        assert_eq!(features(1), features(25));
     }
 
     #[test]
