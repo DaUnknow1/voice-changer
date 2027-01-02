@@ -78,7 +78,7 @@ function NoiseSection() {
             <Slider
               label={t("denoiseLimitDb")}
               note={t("denoiseLimitHelp")}
-              value={g.denoise_limit_db ?? 100}
+              value={g.denoise_limit_db ?? 24}
               min={6}
               max={100}
               step={1}

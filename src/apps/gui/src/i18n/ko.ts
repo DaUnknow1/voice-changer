@@ -369,7 +369,8 @@ export const ko: Dict = {
   denoiseHelp:
     "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
   denoiseLimitDb: "Strength (dB)",
-  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
+  denoiseLimitHelp:
+    "The most that background sound is lowered. 24 is a good start. Higher values can swallow quiet words when it is loud.",
   noiseFilter: "필터",
   noiseFilterHelp: "변환 전에 낮은 소리(에어컨, 책상 진동, 전원 험)와 높은 소리를 제거합니다.",
   highpassHz: "하이패스 (Hz)",

@@ -163,7 +163,7 @@ pub struct GlobalSettings {
     pub noise_control: bool,
     /// ノイズ除去 (DeepFilterNet3): 変換の前の入力から、声以外の音を取り除く。遅延が 30 ms 増える。 [即時]
     pub denoise: bool,
-    /// ノイズ除去で下げる量の上限 (dB)。100 では上限なし。 [即時]
+    /// ノイズ除去で下げる量の上限 (dB)。100 では上限なし (大きいほど、騒がしいときに小さい声まで消えやすい)。 [即時]
     pub denoise_limit_db: f64,
     /// フィルタ: 変換の前の入力に、ハイパス (`highpass_hz`) とローパス (`lowpass_hz`) を掛ける。 [即時]
     pub noise_filter: bool,
@@ -216,7 +216,7 @@ impl Default for GlobalSettings {
             passthrough: false,
             noise_control: true,
             denoise: false,
-            denoise_limit_db: 100.0,
+            denoise_limit_db: 24.0,
             noise_filter: false,
             highpass_hz: 100.0,
             lowpass_hz: 8000.0,

@@ -370,7 +370,8 @@ export const ja: Dict = {
   denoiseHelp:
     "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
   denoiseLimitDb: "Strength (dB)",
-  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
+  denoiseLimitHelp:
+    "The most that background sound is lowered. 24 is a good start. Higher values can swallow quiet words when it is loud.",
   noiseFilter: "フィルタ",
   noiseFilterHelp: "変換の前に、低い音 (空調、机の振動、電源のハム音) と高い音を取り除きます。",
   highpassHz: "ハイパス (Hz)",
