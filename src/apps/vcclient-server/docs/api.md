@@ -205,7 +205,7 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `max_backlog_sec` | 0.40 | 0.05〜10.00。入力の滞留がこれを超えたら古い入力を捨てる | immediate |
 | `passthrough` | false | 変換せず素通し | immediate |
 | `noise_control` | true | ノイズ対策の全体の切り替え (下記)。false なら、下の 9 項目はどれも働かない | immediate |
-| `denoise` | false | ノイズ除去 (DeepFilterNet3): 変換の前の入力から、声以外の音を取り除く。遅延が約 30 ms 増え、入力 1 秒あたり CPU 1 コアを 0.1 秒ほど使う | immediate |
+| `denoise` | false | ノイズ除去 (DeepFilterNet3): 変換の前の入力から、声以外の音を取り除く。遅延が約 30 ms 増え、入力 1 秒あたり CPU 1 コアを 0.15 秒ほど使う | immediate |
 | `denoise_limit_db` | 100 | 1〜100。ノイズ除去で下げる量の上限 (dB)。100 では上限なし | immediate |
 | `noise_filter` | false | フィルタ: 変換の前の入力に、ハイパスとローパスを掛ける | immediate |
 | `highpass_hz` | 100 | 20〜1000。ハイパスの遮断周波数 (Hz) | immediate |
