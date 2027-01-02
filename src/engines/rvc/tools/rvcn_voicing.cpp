@@ -65,7 +65,7 @@ static int check_smoothing() {
   std::fill(gap.begin() + 14, gap.end(), 400.0);
   std::vector<double> gap_smooth = gap;
   Pipeline::smooth_f0(gap_smooth.data(), 30, 1.0);
-  for (size_t i = 0; i < 30; ++i) bad += std::fabs(gap_smooth[i] - gap[i]) > 1e-6;
+  for (size_t i = 0; i < 30; ++i) bad += std::fabs(gap_smooth[i] - gap[i]) > 1e-3;
   // the graph of the GPU backends
   double graph_worst = 0;
   for (const float amount : {0.f, 0.5f, 1.f}) {

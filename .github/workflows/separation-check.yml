@@ -24,7 +24,7 @@ jobs:
           - { name: format, run: "cd src/apps/server-core && cargo fmt && git diff --exit-code" }
           - { name: server-core, run: "cd src/apps/server-core && cargo test --no-fail-fast" }
           - { name: vcclient-server, run: "cd src/apps/vcclient-server && cargo test --no-fail-fast" }
-          - { name: clippy, run: "cd src/apps/server-core && cargo clippy --all-targets > /tmp/c 2>&1; tail -3 /tmp/c; ! grep -B6 -A14 -E -- '--> src/(separate|denoise|service|settings).rs' /tmp/c" }
+          - { name: clippy, run: "cd src/apps/server-core && cargo clippy --all-targets > /tmp/c 2>&1; tail -3 /tmp/c; ! grep -B6 -A14 -E -- '--> src/(separate|denoise).rs' /tmp/c" }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7

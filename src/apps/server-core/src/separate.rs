@@ -183,11 +183,7 @@ impl Splitter {
 
     /// ネットワークを 1 回計算し、古い STEP フレームを歌声の波形にする。
     fn split(&mut self, network: &mut Network) -> Result<(), String> {
-        network(
-            &self.magnitudes,
-            &mut self.voice_mask,
-            &mut self.music_mask,
-        )?;
+        network(&self.magnitudes, &mut self.voice_mask, &mut self.music_mask)?;
         // 窓を 2 回掛けて 1/4 ずつずらして足すと 1.5 倍になる。逆変換は FFT 倍になる
         let scale = 1.0 / (1.5 * FFT as f32);
         for t in 0..STEP {
@@ -366,12 +362,16 @@ impl Separator {
         self.voice.clear();
         self.rest.clear();
         self.up.process(samples, &mut self.mixed);
-        self.splitter.process(
+        let split = self.splitter.process(
             &self.mixed,
             &mut self.voice,
             &mut self.rest,
             &mut self.network,
-        )?;
+        );
+        if split.is_err() {
+            self.reset(); // 途中で止まったので、続きからは計算できない
+            return split;
+        }
         samples.clear();
         self.down.process(&self.voice, samples);
         if let Some(m) = &mut self.music {
@@ -561,7 +561,8 @@ mod tests {
                 wrong += (y - 2.0 * v).powi(2);
                 total += y * y;
             }
-            assert!(wrong < 1e-3 * total, "{rate} {out_rate}: {}", wrong / total);
+            // 1 サンプルに満たないずれと、変換の回数による帯域の端の違いは残る。3 サンプルずれると 0.02 を超える
+            assert!(wrong < 1e-2 * total, "{rate} {out_rate}: {}", wrong / total);
             s.reset();
             let mut quiet = vec![0.0; out_block];
             s.add_music(&mut quiet, 1.0);
