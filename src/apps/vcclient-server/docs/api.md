@@ -166,6 +166,7 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `context_sec` | 0.40 | 0〜10.00 | rebuild |
 | `speaker_id` | 0 | 0〜話者数−1 | CPU: immediate / GPU: rebuild |
 | `protect` | 0.5 | 0〜0.5 (0.5 = 無効)。無声部の保護。index 検索が効いていて F0 ありのモデルのときだけ効く | immediate |
+| `voice_pitch_hz` | 0 | 0 (分からない) か 40〜1000。この声のふだんの高さ (Hz)。変換には使わず、画面が `status.input_pitch` と合わせて `pitch_shift` を求めるのに使う (`12 × log2(voice_pitch_hz / hz)` を丸めた値) | immediate |
 
 #### index 検索と protect
 
@@ -532,6 +533,7 @@ TensorRT ならキャッシュの有無) での前回の実績 (`<data-dir>/buil
            "input_queue_ms", "output_queue_ms", "device_in_delay_ms", "device_out_delay_ms"},
   "input_level_db": -6.0, "output_level_db": -4.5,
   "noise": {"gate_closed": bool, "gated_blocks", "level_db", "gain_db", "denoise_ms", "denoise_delay_ms", "denoise_device"},
+  "input_pitch": {"hz": 121.3 | null, "voiced_sec": 5.0},
   "ws": {"session", "in_sample_rate", "out_sample_rate", "queued_ms", "dropped_ms", "blocks_sent"} | null,
   "last_error": "<最後のエラー>" | null,
   "process_priority": "normal" | "high", "process_priority_warning": "<変えられなかった理由>" | null,
@@ -548,6 +550,9 @@ TensorRT ならキャッシュの有無) での前回の実績 (`<data-dir>/buil
 `gated_blocks` = 現在のエンジンになってから変換しなかったブロックの数、`level_db` = ノイズゲートが見ている入力の音量
 (dBFS。入力ゲインとフィルタの後で、10 ms ごとの RMS の最大。無音は −120。ノイズ対策が無効でも測る)、`gain_db` = 音量調整が
 掛けているゲイン。変換していない間 (停止中、素通し) は、初期値 (`false`、0、−120、0)。
+
+`input_pitch` は、話している人の声の高さ: `hz` = 最近の、声のある 5 秒分 (話す時間では 15 秒ほど) の中央値 (Hz。1.5 秒分たまるまで
+null)、`voiced_sec` = 使った長さ。入力ゲインとノイズ除去の後で測る。素通しでも測る。止めても最後の値が残り、始めると測り直す。
 
 `input_exclusive` / `output_exclusive` は、その向きを排他モードで開いているときの構成 (共有モードや、開いていない間は null):
 `{"sample_rate", "channels", "format": "f32" | "i24 (32-bit container)" | "i24" | "i16" | "i32", "period_ms": <周期>,

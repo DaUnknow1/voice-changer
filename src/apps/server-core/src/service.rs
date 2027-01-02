@@ -13,6 +13,7 @@ use crate::{
     logging::Burst,
     models::{ModelMeta, ModelStore, write_atomic},
     os::{self, Affinity, ProcessPriority, SleepInhibitor, ThreadPriority},
+    pitch::{PitchMeter, PitchStatus},
     port::{StreamPort, Take},
     resample::Resampler,
     reset,
@@ -454,6 +455,8 @@ pub struct Status {
     pub input_level_db: f32,
     pub output_level_db: f32,
     pub noise: NoiseStatus,
+    /// 入力の声の高さ (最近の、声のある部分の中央値)。止めても最後の値が残り、次に始めると測り直す。
+    pub input_pitch: PitchStatus,
     pub ws: Option<crate::port::PortStatus>,
     pub last_error: Option<String>,
     /// プロセスの実際の優先度クラス ("normal" / "high"。Windows 以外は常に "normal")。
@@ -1180,6 +1183,7 @@ impl ServerCore {
             input_level_db: -120.0,
             output_level_db: -120.0,
             noise: NoiseStatus::default(),
+            input_pitch: PitchStatus::default(),
             ws: None,
             last_error: None,
             process_priority: os::process_priority(),
@@ -2495,6 +2499,8 @@ struct Worker {
     denoiser: Option<Denoiser>,
     /// 直前のブロックにノイズ除去を掛けたか (false なら、次に掛けるときに履歴を消す)。
     denoising: bool,
+    /// 入力の声の高さの測定。
+    pitch: PitchMeter,
     /// エンジンに設定してある (入力レート, 出力レート)。
     rates: (u32, u32),
     /// いま相手にしているストリームポートの接続。
@@ -2549,6 +2555,7 @@ impl Worker {
             passthrough: false,
             denoiser: None,
             denoising: false,
+            pitch: PitchMeter::new(16_000),
             rates: (0, 0),
             session: None,
             times: Vec::with_capacity(512),
@@ -3519,6 +3526,7 @@ impl Worker {
                         p.reset();
                     }
                     self.denoising = false;
+                    self.pitch = PitchMeter::new(16_000);
                     self.sync_rates();
                     self.shared.port.discard_input();
                     self.reset_perf();
@@ -3652,6 +3660,7 @@ impl Worker {
                 p.reset();
             }
             self.denoising = false;
+            self.pitch = PitchMeter::new(in_rate);
         }
         if self.pass.is_none() {
             self.pass = Some(Resampler::new(in_rate, out_rate));
@@ -3801,6 +3810,7 @@ impl Worker {
             denoising = true;
         }
         self.denoising = denoising;
+        self.pitch.process(self.rates.0, &self.buf_in);
         if error.is_some() {
             // 下で止める
         } else if passthrough {
@@ -3884,6 +3894,7 @@ impl Worker {
         st.input_level_db = in_db;
         st.output_level_db = out_db;
         st.noise = noise;
+        st.input_pitch = self.pitch.status();
         if self.perf.blocks % 4 == 0 {
             st.revision += 1;
         }

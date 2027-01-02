@@ -21,6 +21,7 @@ pub mod fetch;
 pub mod gpu_runtime;
 pub mod models;
 pub mod os;
+pub mod pitch;
 pub mod port;
 pub mod resample;
 pub mod reset;

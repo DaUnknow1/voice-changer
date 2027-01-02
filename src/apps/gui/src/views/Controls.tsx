@@ -559,6 +559,84 @@ const QUALITY = {
 type Quality = keyof typeof QUALITY;
 const QUALITIES = Object.keys(QUALITY) as Quality[];
 
+/**
+ * 声の高さ合わせ: 話している人の高さ (サーバが測る) と、声のモデルのふだんの高さ (モデルごとに保存) から、ピッチの移動を求める。
+ * 古いサーバでは何も出さない。
+ */
+function PitchMatch({ modelId, target, disabled }: { modelId: string; target: number; disabled: boolean }) {
+  const t = useT();
+  const hz = useStore((s) => s.status?.input_pitch?.hz ?? null);
+  const running = useStore((s) => s.status?.state === "running");
+  const shift =
+    hz !== null && target > 0
+      ? Math.max(-24, Math.min(24, Math.round(12 * Math.log2(target / hz))))
+      : null;
+  const save = (v: number) => {
+    const next = v > 0 ? Math.max(40, Math.min(1000, Math.round(v))) : 0;
+    if (next !== target) void actions.patch({ voice_pitch_hz: next });
+  };
+  return (
+    <>
+      <FieldRow wide label={t("pitchDetected")} note={t("pitchDetectedHelp")}>
+        {(labelId) => (
+          <span className="row">
+            <output aria-labelledby={labelId} data-testid="pitch-detected">
+              {hz !== null ? `${hz.toFixed(0)} Hz` : t(running ? "pitchListening" : "pitchNotRunning")}
+            </output>
+            <button
+              className="mini"
+              disabled={disabled || shift === null}
+              data-testid="pitch-match"
+              onClick={() => {
+                if (shift !== null) void actions.patch({ pitch_shift: shift });
+              }}
+            >
+              {t("pitchMatch")}
+              {shift !== null ? ` (${shift > 0 ? "+" : ""}${shift})` : ""}
+            </button>
+            {hz !== null && target <= 0 ? (
+              <span className="muted small">{t("pitchNeedsVoice")}</span>
+            ) : null}
+          </span>
+        )}
+      </FieldRow>
+      <FieldRow wide label={t("voicePitch")} note={t("voicePitchHelp")}>
+        {(labelId) => (
+          <span className="row">
+            <input
+              // 保存された値が変わったら (モデルの切り替え、「測った高さを使う」) 入力欄も合わせる
+              key={`${modelId} ${target}`}
+              type="number"
+              min={40}
+              max={1000}
+              step={1}
+              defaultValue={target > 0 ? target : ""}
+              disabled={disabled}
+              aria-labelledby={labelId}
+              data-testid="voice-pitch"
+              style={{ width: "6em" }}
+              onBlur={(e) => save(Number(e.target.value))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+            />
+            <button
+              className="mini"
+              disabled={disabled || hz === null}
+              data-testid="voice-pitch-use"
+              onClick={() => {
+                if (hz !== null) save(hz);
+              }}
+            >
+              {t("voicePitchUse")}
+            </button>
+          </span>
+        )}
+      </FieldRow>
+    </>
+  );
+}
+
 /** 選択中のモデルごとの設定。 */
 export function TuningCard() {
   const t = useT();
@@ -611,6 +689,9 @@ export function TuningCard() {
             flash={flash("pitch_shift")}
             onChange={(x) => void actions.patch({ pitch_shift: x })}
           />
+          {settings?.model_id && ms?.voice_pitch_hz !== undefined && model?.has_f0 !== false ? (
+            <PitchMatch modelId={settings.model_id} target={ms.voice_pitch_hz} disabled={off} />
+          ) : null}
           <Slider
             label={t("indexRatio")}
             value={v.index_ratio}

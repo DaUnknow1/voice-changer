@@ -24,6 +24,8 @@ export interface ModelSettings {
   speaker_id: number;
   /** 0〜0.5 (0.5 = 無効)。 */
   protect: number;
+  /** この声のふだんの高さ (Hz。0: 分からない)。古いサーバには無い。 */
+  voice_pitch_hz?: number;
 }
 
 export type F0Estimator = "astraf0" | "rmvpe";
@@ -259,6 +261,8 @@ export interface Status {
   output_level_db: number;
   /** ノイズ対策の状態。古いサーバには無い。 */
   noise?: NoiseStatus;
+  /** 話している人の声の高さ (Hz。声がまだ足りなければ null)。古いサーバには無い。 */
+  input_pitch?: { hz: number | null; voiced_sec: number };
   ws: WsClientStatus | null;
   last_error: string | null;
   process_priority: string;

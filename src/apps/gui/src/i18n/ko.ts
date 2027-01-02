@@ -55,6 +55,17 @@ export const ko: Dict = {
   tuning: "튜닝",
   modelParameters: "선택한 모델의 매개변수",
   pitchShift: "피치 시프트 (반음)",
+  pitchDetected: "Detected pitch",
+  pitchDetectedHelp:
+    "How high the person speaking normally talks, measured over about the last 15 seconds of speech while converting. 'Match pitch' sets the pitch shift so they come out at the voice's own pitch.",
+  pitchListening: "Speak for a few seconds…",
+  pitchNotRunning: "Press Start and speak",
+  pitchMatch: "Match pitch",
+  pitchNeedsVoice: "Enter the voice's own pitch first.",
+  voicePitch: "Voice's own pitch (Hz)",
+  voicePitchHelp:
+    "How high this voice normally talks; saved for each voice. Typical: about 120 Hz for a man, 210 Hz for a woman. If it is your own voice, talk normally and press 'Use detected'. For songs, shift by 0 or 12 instead, or the voice goes out of tune with the music.",
+  voicePitchUse: "Use detected",
   indexRatio: "인덱스 비율",
   indexMissing: "이 모델에는 인덱스가 없습니다.",
   protect: "프로텍트 (0.5 = 끔)",

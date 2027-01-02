@@ -50,6 +50,9 @@ pub struct ModelSettings {
     /// 無声部の保護 (0〜0.5。0.5 = 無効)。index 検索が効いていて F0 ありのモデルのときだけ効く:
     /// 無声フレームの特徴を「protect × 検索後 + (1 − protect) × 検索前」にする (0 で検索前に完全に戻す)。 [即時]
     pub protect: f64,
+    /// この声のふだんの高さ (Hz。0: 分からない)。変換には使わない: 画面が、話している人の高さ (`status.input_pitch`) から
+    /// `pitch_shift` を求めるのに使う。 [即時]
+    pub voice_pitch_hz: f64,
 }
 
 impl Default for ModelSettings {
@@ -61,6 +64,7 @@ impl Default for ModelSettings {
             context_cs: 40,
             speaker_id: 0,
             protect: 0.5,
+            voice_pitch_hz: 0.0,
         }
     }
 }
@@ -85,6 +89,11 @@ impl ModelSettings {
         }
         if !(0.0..=0.5).contains(&self.protect) {
             return Err(ServerCoreError::invalid("protect must be within 0..0.5"));
+        }
+        if self.voice_pitch_hz != 0.0 && !(40.0..=1000.0).contains(&self.voice_pitch_hz) {
+            return Err(ServerCoreError::invalid(
+                "voice_pitch_hz must be 0 (unknown) or within 40..1000",
+            ));
         }
         if !(1..=200).contains(&self.chunk_cs) {
             return Err(ServerCoreError::invalid(
@@ -501,7 +510,7 @@ mod tests {
         }
         assert_eq!(
             serde_json::to_string(&ModelSettings::default()).unwrap(),
-            r#"{"pitch_shift":0.0,"index_ratio":0.0,"chunk_sec":0.08,"context_sec":0.4,"speaker_id":0,"protect":0.5}"#
+            r#"{"pitch_shift":0.0,"index_ratio":0.0,"chunk_sec":0.08,"context_sec":0.4,"speaker_id":0,"protect":0.5,"voice_pitch_hz":0.0}"#
         );
         for bad in ["0.085", "0.0801", "-0.01", "\"0.08\"", "1e300"] {
             assert!(
@@ -562,6 +571,19 @@ mod tests {
             .validate(None)
             .is_err()
         );
+        for (hz, ok) in [
+            (0.0, true),
+            (132.0, true),
+            (39.0, false),
+            (1001.0, false),
+            (f64::NAN, false),
+        ] {
+            let s = ModelSettings {
+                voice_pitch_hz: hz,
+                ..Default::default()
+            };
+            assert_eq!(s.validate(None).is_ok(), ok, "{hz}");
+        }
         // GPU と NPU の指定が無い、前の版の設定ファイルも読める。どちらの項目もエンジンを作り直す
         let old: GlobalSettings = serde_json::from_value(json!({"gpu_device": 1})).unwrap();
         assert_eq!(
