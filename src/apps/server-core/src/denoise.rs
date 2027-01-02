@@ -30,7 +30,9 @@ const MIN_MATCH: f32 = 0.95;
 pub enum Device {
     Cpu,
     /// Intel の NPU。1 回に計算する長さ (10 ms 単位) はコンパイルのときに決まるので、その長さのブロックだけを渡せる。
-    Npu { frames: usize },
+    Npu {
+        frames: usize,
+    },
 }
 
 impl Device {
@@ -235,7 +237,8 @@ struct Batch {
 impl Batch {
     /// `model`: 読み込んだ直後のもの。大きさと、最初の状態を写す。
     fn new(model: &DfTract, frames: usize) -> Batch {
-        let (freqs, bands, bins, order) = (model.n_freqs, model.nb_erb, model.nb_df, model.df_order);
+        let (freqs, bands, bins, order) =
+            (model.n_freqs, model.nb_erb, model.nb_df, model.df_order);
         let gru = GRU.iter().product::<i64>() as usize;
         Batch {
             frames,
@@ -625,7 +628,12 @@ mod tests {
                 .fold(0f32, |m, v| m.max(v.abs()))
         };
         // 無音のあと (75 フレーム目から) の特徴は、無音の前と同じくらいの大きさ
-        assert!(peak(76, 100) < 1.3 * peak(0, 50), "{} {}", peak(76, 100), peak(0, 50));
+        assert!(
+            peak(76, 100) < 1.3 * peak(0, 50),
+            "{} {}",
+            peak(76, 100),
+            peak(0, 50)
+        );
     }
 
     #[test]

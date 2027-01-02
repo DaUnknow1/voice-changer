@@ -1,11 +1,5 @@
 import { useEffect, useState } from "react";
-import type {
-  BackendName,
-  F0Estimator,
-  GpuRuntimeInfo,
-  LiteMode,
-  Precision,
-} from "../api/types";
+import type { BackendName, F0Estimator, GpuRuntimeInfo, LiteMode, Precision } from "../api/types";
 import { Dialog } from "../components/Dialog";
 import { RangeSlider, Rows, Slider } from "../components/Slider";
 import { DeviceErrorNotice, DeviceSelect, ExclusiveCheck, useMonitorBlocked } from "./Controls";
