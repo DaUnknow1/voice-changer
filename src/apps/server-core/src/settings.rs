@@ -50,8 +50,6 @@ pub struct ModelSettings {
     /// 無声部の保護 (0〜0.5。0.5 = 無効)。index 検索が効いていて F0 ありのモデルのときだけ効く:
     /// 無声フレームの特徴を「protect × 検索後 + (1 − protect) × 検索前」にする (0 で検索前に完全に戻す)。 [即時]
     pub protect: f64,
-    /// 推定した音高をなめらかにする強さ (0〜1。0 = なし)。震えや 1 フレームだけの誤りが減る。F0 なしのモデルでは効果なし。 [即時]
-    pub pitch_smoothing: f64,
     /// この声のふだんの高さ (Hz。0: 分からない)。変換には使わない: 画面が、話している人の高さ (`status.input_pitch`) から
     /// `pitch_shift` を求めるのに使う。 [即時]
     pub voice_pitch_hz: f64,
@@ -66,7 +64,6 @@ impl Default for ModelSettings {
             context_cs: 40,
             speaker_id: 0,
             protect: 0.5,
-            pitch_smoothing: 0.0,
             voice_pitch_hz: 0.0,
         }
     }
@@ -92,11 +89,6 @@ impl ModelSettings {
         }
         if !(0.0..=0.5).contains(&self.protect) {
             return Err(ServerCoreError::invalid("protect must be within 0..0.5"));
-        }
-        if !(0.0..=1.0).contains(&self.pitch_smoothing) {
-            return Err(ServerCoreError::invalid(
-                "pitch_smoothing must be within 0..1",
-            ));
         }
         if self.voice_pitch_hz != 0.0 && !(40.0..=1000.0).contains(&self.voice_pitch_hz) {
             return Err(ServerCoreError::invalid(
@@ -536,7 +528,7 @@ mod tests {
         }
         assert_eq!(
             serde_json::to_string(&ModelSettings::default()).unwrap(),
-            r#"{"pitch_shift":0.0,"index_ratio":0.0,"chunk_sec":0.08,"context_sec":0.4,"speaker_id":0,"protect":0.5,"pitch_smoothing":0.0,"voice_pitch_hz":0.0}"#
+            r#"{"pitch_shift":0.0,"index_ratio":0.0,"chunk_sec":0.08,"context_sec":0.4,"speaker_id":0,"protect":0.5,"voice_pitch_hz":0.0}"#
         );
         for bad in ["0.085", "0.0801", "-0.01", "\"0.08\"", "1e300"] {
             assert!(
@@ -630,13 +622,6 @@ mod tests {
         ] {
             let s: GlobalSettings = serde_json::from_value(bad).unwrap();
             assert!(s.validate().is_err());
-        }
-        for (smoothing, ok) in [(0.0, true), (1.0, true), (1.1, false), (f64::NAN, false)] {
-            let s = ModelSettings {
-                pitch_smoothing: smoothing,
-                ..Default::default()
-            };
-            assert_eq!(s.validate(None).is_ok(), ok, "{smoothing}");
         }
         assert_eq!(old.denoise_device, "cpu");
         assert_eq!(GlobalSettings::effect("denoise_device"), Effect::Immediate);

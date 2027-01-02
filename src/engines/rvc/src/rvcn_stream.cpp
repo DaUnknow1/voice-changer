@@ -115,10 +115,6 @@ int cpu_set_pitch(void* self, float st) {
   static_cast<CpuBackend*>(self)->pipe->set_pitch(st);
   return RVCN_OK;
 }
-int cpu_set_smoothing(void* self, float amount) {
-  static_cast<CpuBackend*>(self)->pipe->set_smoothing(amount);
-  return RVCN_OK;
-}
 int cpu_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
   try {
     static_cast<CpuBackend*>(self)->pipe->set_speaker(sid);
@@ -189,7 +185,6 @@ int cpu_create(const rvcn_backend_params* p, rvcn_backend_instance* out, char* e
     out->skip_window = cpu_skip;
     out->resume = cpu_resume;
     out->set_pitch = cpu_set_pitch;
-    out->set_smoothing = cpu_set_smoothing;
     out->set_speaker = cpu_set_speaker;
     out->destroy = cpu_destroy;
     out->self = b.release();
@@ -1123,18 +1118,6 @@ int rvcn_stream_set_pitch_shift(rvcn_stream* s, float semitones) {
     return RVCN_ERR_ARG;
   }
   return guard(RVCN_ERR_RUNTIME, [&] { return s->be.set_pitch(s->be.self, semitones); });
-}
-
-int rvcn_stream_set_smoothing(rvcn_stream* s, float amount) {
-  if (!s || !(amount >= 0.f && amount <= 1.f)) {
-    seterr("rvcn_stream_set_smoothing: invalid argument (range 0..1)");
-    return RVCN_ERR_ARG;
-  }
-  return guard(RVCN_ERR_RUNTIME, [&] {
-    if (s->be.set_smoothing) return s->be.set_smoothing(s->be.self, amount);
-    seterr("rvcn_stream_set_smoothing: not supported by this backend");
-    return int(RVCN_ERR_UNSUPPORTED);
-  });
 }
 
 int rvcn_stream_set_speaker_id(rvcn_stream* s, int32_t speaker) {

@@ -351,9 +351,9 @@ export const en = {
   stateRunning: "Converting",
   stateError: "Error",
   clearCounters: "Clear",
-  crossfadeLength: "Crossfade length (ms)",
+  crossfadeLength: "Voice smoothing (ms)",
   crossfadeHelp:
-    "How long consecutive chunks overlap and blend. Longer is smoother and adds the same amount of delay. It never exceeds the chunk length. Changing it rebuilds the engine.",
+    "How long consecutive converted pieces (chunks) blend into each other. Longer takes the robotic flutter out of the voice and adds the same amount of delay. It never exceeds the chunk length. Changing it rebuilds the engine.",
   solaRange: "Join search range (ms)",
   solaHelp:
     "How far the engine searches for the smoothest join position (SOLA). It adds the same amount of delay. 0 turns the search off. Changing it rebuilds the engine.",
@@ -390,9 +390,6 @@ export const en = {
   musicLevel: "Music volume (%)",
   musicLevelHelp:
     "How loud the music is mixed back in behind the converted voice. 0 sends only the voice. With a pitch shift other than 0, 12 or -12 the voice is out of tune with the music.",
-  pitchSmoothing: "Voice smoothing (%)",
-  pitchSmoothingHelp:
-    "Evens out trembling and sudden jumps of the pitch, which make a voice sound robotic. Turn it down if fast notes sound blurred.",
   noiseControl: "Noise control",
   noiseControlHelp:
     "Keeps noise in the input from being converted as if it were voice. Has no effect on passthrough.",

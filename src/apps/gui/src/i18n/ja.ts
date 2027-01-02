@@ -385,9 +385,6 @@ export const ja: Dict = {
   musicLevel: "Music volume (%)",
   musicLevelHelp:
     "How loud the music is mixed back in behind the converted voice. 0 sends only the voice. With a pitch shift other than 0, 12 or -12 the voice is out of tune with the music.",
-  pitchSmoothing: "Voice smoothing (%)",
-  pitchSmoothingHelp:
-    "Evens out trembling and sudden jumps of the pitch, which make a voice sound robotic. Turn it down if fast notes sound blurred.",
   noiseControl: "ノイズ対策",
   noiseControlHelp: "入力に混ざったノイズが、声として変換されるのを抑えます。素通しには効きません。",
   denoise: "Noise removal (DeepFilterNet)",

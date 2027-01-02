@@ -24,8 +24,6 @@ export interface ModelSettings {
   speaker_id: number;
   /** 0〜0.5 (0.5 = 無効)。 */
   protect: number;
-  /** 推定した音高をなめらかにする強さ (0〜1。0 = なし)。古いサーバには無い。 */
-  pitch_smoothing?: number;
   /** この声のふだんの高さ (Hz。0: 分からない)。古いサーバには無い。 */
   voice_pitch_hz?: number;
 }

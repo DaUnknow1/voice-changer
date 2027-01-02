@@ -209,7 +209,6 @@ unsafe extern "C" {
         out_sample_rate: i32,
     ) -> i32;
     pub fn rvcn_stream_set_pitch_shift(s: *mut rvcn_stream, semitones: f32) -> i32;
-    pub fn rvcn_stream_set_smoothing(s: *mut rvcn_stream, amount: f32) -> i32;
     pub fn rvcn_stream_set_speaker_id(s: *mut rvcn_stream, speaker_id: i32) -> i32;
     pub fn rvcn_stream_get_times(s: *const rvcn_stream, t: *mut rvcn_times) -> i32;
     pub fn rvcn_stream_set_index(s: *mut rvcn_stream, index_ratio: f32, protect: f32) -> i32;

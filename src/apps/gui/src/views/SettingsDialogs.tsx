@@ -604,20 +604,6 @@ export function AdvancedDialog(props: { onClose: () => void }) {
           onChange={(v) => void actions.patch({ threads: v })}
         />
         <Slider
-          label={t("crossfadeLength")}
-          note={
-            g.lite_mode !== "original"
-              ? `${t("crossfadeHelp")} ${t("crossfadeHelpLite1")}`
-              : t("crossfadeHelp")
-          }
-          value={Math.round(g.crossfade_sec * 1000)}
-          min={10}
-          max={Math.max(200, Math.round(g.crossfade_sec * 1000))}
-          step={10}
-          testId="crossfade"
-          onChange={(v) => void actions.patch({ crossfade_sec: v / 1000 })}
-        />
-        <Slider
           label={t("solaRange")}
           note={t("solaHelp")}
           value={Math.round(g.sola_sec * 1000)}

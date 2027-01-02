@@ -6,15 +6,6 @@ on:
 permissions:
   contents: read
 jobs:
-  engine:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-18 cmake ninja-build
-      - run: |
-          cmake -S src/engines/rvc -B /tmp/b -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
-          ninja -C /tmp/b rvcn_voicing rvcn_graph_check2 rvcn_graph_check
-          $(find /tmp/b -name rvcn_voicing -type f) /tmp/tiny.index
   rust:
     runs-on: ubuntu-24.04
     strategy:

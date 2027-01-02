@@ -166,7 +166,6 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `context_sec` | 0.40 | 0〜10.00 | rebuild |
 | `speaker_id` | 0 | 0〜話者数−1 | CPU: immediate / GPU: rebuild |
 | `protect` | 0.5 | 0〜0.5 (0.5 = 無効)。無声部の保護。index 検索が効いていて F0 ありのモデルのときだけ効く | immediate |
-| `pitch_smoothing` | 0 | 0〜1。推定した音高をなめらかにする強さ (0 = なし)。声のある区間ごとに、5 フレーム (50 ms) の中央値と 9 フレームの重みつき平均を取った値へ、この割合だけ寄せる。音高の震えと、1〜2 フレームだけの誤りが減る。F0 なしのモデルでは効果なし | immediate |
 | `voice_pitch_hz` | 0 | 0 (分からない) か 40〜1000。この声のふだんの高さ (Hz)。変換には使わず、画面が `status.input_pitch` と合わせて `pitch_shift` を求めるのに使う (`12 × log2(voice_pitch_hz / hz)` を丸めた値) | immediate |
 
 #### index 検索と protect

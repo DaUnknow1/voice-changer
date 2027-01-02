@@ -229,7 +229,6 @@
 | `rvcn_stream_reset(s)` | `engine.reset()` | 過去の音声に依存する状態をすべて消す (設定は残る) |
 | `rvcn_stream_set_sample_rates(s, in, out)` | `engine.set_sample_rates(in, out)` | 入出力レートの変更 (0 / `None` = 既定)。状態を消す |
 | `rvcn_stream_set_pitch_shift(s, semitones)` | `engine.set_pitch_shift(st)` | 即時 |
-| `rvcn_stream_set_smoothing(s, amount)` | `engine.set_smoothing(amount)` | 推定した音高をなめらかにする強さ (0〜1。作った直後は 0 = なし)。即時 |
 | `rvcn_stream_set_speaker_id(s, id)` | `engine.set_speaker_id(id)` | 即時 (CPU)。GPU は `RVCN_ERR_UNSUPPORTED` |
 | `rvcn_stream_set_index(s, index_ratio, protect)` | `engine.set_index(ratio, protect)` | 即時 |
 | `rvcn_noise_config_init(&nz)` / `rvcn_stream_set_noise(s, &nz)` | `engine.set_noise(&NoiseConfig)` | ノイズ対策 (4 節)。即時 |
@@ -485,7 +484,7 @@ F0 の履歴、クロスフェードの持ち越し、軽量化モード 2 の�
 | チャンクのつなぎ目 (音量と波形のずれ) | `rvcn_sola --check` (モデル不要) |
 | 周波数変換の特性 | `rvcn_resample --from HZ --to HZ` (`tools/rvcn_resample.cpp`)。対応レートをすべて変換できることは `rvcn_resample --check` |
 | index ファイルの読み込みと検索 | `rvcn_index --index X.index` (`tools/rvcn_index.cpp`) |
-| protect が効くフレーム、音高をなめらかにする処理 (CPU と GPU のグラフ) | `rvcn_voicing 一時ファイル` (モデル不要) |
+| protect が効くフレーム | `rvcn_voicing 一時ファイル` (モデル不要) |
 | 低レベル API (C からの呼び出し、エラーの返り方) | `rvcn_capi_test synth.pth hubert_base.pt [rmvpe.pt]` |
 | Rust ラッパー (決定性、任意長入力、周波数変換、エラー、index) | `src/crates/rvcn` で `RVCN_TEST_ASSETS=<モデルを置いたフォルダ> cargo test --release` (フォルダの中の配置は `tests/engine.rs` の先頭。指定が無ければモデルを使うテストは何もせずに通る) |
 | GPU バックエンド (Rust ラッパー経由) | 上に `RVCN_TEST_BACKEND=tensorrt\|directml\|metal` を足す (`directml` / `metal` は `--features` も)。TensorRT は `RVCN_BACKEND_DIR=<librvcn_trt.so のあるフォルダ>` も。プランの置き場は `RVCN_TEST_CACHE` |

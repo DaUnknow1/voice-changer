@@ -365,9 +365,6 @@ export const zh: Dict = {
   musicLevel: "Music volume (%)",
   musicLevelHelp:
     "How loud the music is mixed back in behind the converted voice. 0 sends only the voice. With a pitch shift other than 0, 12 or -12 the voice is out of tune with the music.",
-  pitchSmoothing: "Voice smoothing (%)",
-  pitchSmoothingHelp:
-    "Evens out trembling and sudden jumps of the pitch, which make a voice sound robotic. Turn it down if fast notes sound blurred.",
   noiseControl: "噪声处理",
   noiseControlHelp: "抑制输入中的噪声被当作人声转换。对直通无效。",
   denoise: "Noise removal (DeepFilterNet)",

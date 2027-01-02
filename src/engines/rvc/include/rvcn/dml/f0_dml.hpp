@@ -8,7 +8,6 @@
 #pragma once
 #include <cmath>
 #include <vector>
-#include "../pipeline.hpp"
 #include "ir.hpp"
 
 namespace rvcn::dml {
@@ -75,26 +74,6 @@ struct F0Graph {
     X num = g.sub(g.constant(i1.data(), {1, 1, N, 1}), P1);                       // i - p
     X den = g.scale(g.relu(g.scale(g.add(N1, P1), -1.f, float(N))), 1.f, 1.f);    // max(q - p, 1)
     return g.add(fp2, g.mul(g.sub(fn2, fp2), g.div(num, den)));
-  }
-
-  // Pipeline::smooth_f0 for a track without gaps (the result of interpolate).  row: [1,1,1,n], amount: [1,1,1,1] -> [1,1,1,n]
-  static X smooth(Graph& g, const X& row, const X& amount) {
-    const u32 n = row.sz[3], R = U(Pipeline::kSmoothReach);
-    auto held = [&](const X& x, u32 k) {  // k copies of the first and of the last value around x
-      X head = g.copy(Graph::broadcast_last(g.slice(x, 3, 0, 1), k)), tail = g.copy(Graph::broadcast_last(g.slice(x, 3, n - 1, 1), k));
-      return g.join2(g.join2(head, x, 3), tail, 3);
-    };
-    auto hi = [&](const X& a, const X& b) { return g.add(b, g.relu(g.sub(a, b))); };
-    auto lo = [&](const X& a, const X& b) { return g.sub(a, g.relu(g.sub(a, b))); };
-    X p = held(g.log(g.clip(row, 1.f, 1e6f)), 2);  // without a voiced frame the whole track is 0
-    X v[5];
-    for (u32 k = 0; k < 5; ++k) v[k] = g.slice(p, 3, k, n);
-    X c = hi(lo(v[0], v[1]), lo(v[2], v[3])), d = lo(hi(v[0], v[1]), hi(v[2], v[3]));
-    X median = hi(lo(c, d), lo(hi(c, d), v[4]));
-    const auto w = Pipeline::smooth_kernel();
-    X mean = g.conv2d(held(median, R), g.constant(w.data(), {1, 1, 1, 2 * R + 1}), nullptr, 1, 1, 1, 0, 0, 0, 0);
-    X change = g.mul(g.sub(g.exp(mean), row), g.relu(g.sign(row)));
-    return g.add(row, g.mul(change, Graph::broadcast_last(amount, n)));
   }
 
   // coarse pitch of Pipeline::post_f0, same operation order.  p: [1,1,1,T]

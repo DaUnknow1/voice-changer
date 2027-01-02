@@ -8,8 +8,6 @@
 #include <memory>
 #include <vector>
 #include "rvcn/pipeline.hpp"
-#include "rvcn/dml/f0_dml.hpp"
-#include "rvcn/dml/ref_exec.hpp"
 
 using namespace rvcn;
 
@@ -38,58 +36,9 @@ static void write_index(const char* path) {  // 1 list, 2 vectors of 768 values
   std::fclose(f);
 }
 
-// The smoothing of the F0 track, on the CPU and as a graph.  Returns the number of failures.
-static int check_smoothing() {
-  const int n = 200;
-  auto cents = [](double a, double b) { return std::fabs(1200.0 * std::log2(a / b)); };
-  std::vector<double> f(static_cast<size_t>(n));
-  // two notes with a vibrato of 6 Hz (+-50 cents), a trembling estimate and single octave errors
-  auto note = [](int i) { return (i < 100 ? 220.0 : 330.0) * std::exp2(50.0 / 1200.0 * std::sin(2 * M_PI * 6.0 * i / 100.0)); };
-  for (int i = 0; i < n; ++i) f[size_t(i)] = note(i) * std::exp2((i % 2 ? 15.0 : -15.0) / 1200.0) * (i % 37 == 20 ? 2.0 : 1.0);
-  std::vector<double> half = f, full = f, off = f;
-  Pipeline::smooth_f0(off.data(), n, 0.0);
-  Pipeline::smooth_f0(half.data(), n, 0.5);
-  Pipeline::smooth_f0(full.data(), n, 1.0);
-  int bad = off != f;
-  double worst = 0, worst_before = 0;
-  for (int i = 0; i < n; ++i) {
-    if (i >= 94 && i < 106) continue;  // the change of the note
-    worst = std::max(worst, cents(full[size_t(i)], note(i)));
-    worst_before = std::max(worst_before, cents(f[size_t(i)], note(i)));
-    bad += std::fabs(half[size_t(i)] - 0.5 * (f[size_t(i)] + full[size_t(i)])) > 1e-6;
-  }
-  bad += worst > 30.0;
-  // gaps stay gaps, and do not leak into the notes next to them
-  std::vector<double> gap(30, 0.0);
-  std::fill(gap.begin() + 5, gap.begin() + 12, 200.0);
-  std::fill(gap.begin() + 14, gap.end(), 400.0);
-  std::vector<double> gap_smooth = gap;
-  Pipeline::smooth_f0(gap_smooth.data(), 30, 1.0);
-  for (size_t i = 0; i < 30; ++i) bad += std::fabs(gap_smooth[i] - gap[i]) > 1e-3;
-  // the graph of the GPU backends
-  double graph_worst = 0;
-  for (const float amount : {0.f, 0.5f, 1.f}) {
-    dml::Graph g;
-    dml::X row = g.input({1, 1, 1, dml::u32(n)}), a = g.input({1, 1, 1, 1});
-    g.output(dml::F0Graph::smooth(g, row, a));
-    std::vector<float> in(f.begin(), f.end());
-    dml::RefExec ex(g);
-    const std::vector<float> out = ex.run({in.data(), &amount});
-    const std::vector<double>& want = amount == 0.f ? f : amount == 1.f ? full : half;
-    for (size_t i = 0; i < size_t(n); ++i) graph_worst = std::max(graph_worst, cents(out[i], want[i]));
-    if (amount == 0.f) bad += out != in;
-    const std::vector<float> silent(size_t(n), 0.f);  // no voice at all
-    for (float v : ex.run({silent.data(), &amount})) bad += v != 0.f;
-  }
-  bad += graph_worst > 0.1;
-  std::printf("smoothing: off by %.1f cents at most before, %.1f after; graph and CPU differ by %.4f cents; failures: %d\n", worst_before, worst, graph_worst, bad);
-  return bad;
-}
-
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
   try {
-    if (check_smoothing() != 0) return 1;
     write_index(argv[1]);
     auto ix = std::make_shared<FeatureIndex>(argv[1]);
     ThreadPool pool(1, {}, 0);

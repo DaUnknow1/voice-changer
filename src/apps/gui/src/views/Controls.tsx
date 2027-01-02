@@ -641,6 +641,7 @@ export function TuningCard() {
   const applied = useStore((s) => s.applied);
   const model = models.find((m) => m.id === settings?.model_id) ?? null;
   const ms = settings?.model ?? null;
+  const g = settings?.global;
   const off = ms === null;
   const v = ms ?? {
     pitch_shift: 0,
@@ -687,20 +688,6 @@ export function TuningCard() {
           />
           {settings?.model_id && ms?.voice_pitch_hz !== undefined && model?.has_f0 !== false ? (
             <PitchMatch modelId={settings.model_id} target={ms.voice_pitch_hz} disabled={off} />
-          ) : null}
-          {ms?.pitch_smoothing !== undefined ? (
-            <Slider
-              label={t("pitchSmoothing")}
-              value={Math.round(ms.pitch_smoothing * 100)}
-              min={0}
-              max={100}
-              step={5}
-              disabled={off || model?.has_f0 === false}
-              testId="pitch-smoothing"
-              note={effect("pitch_smoothing") ?? t("pitchSmoothingHelp")}
-              flash={flash("pitch_smoothing")}
-              onChange={(x) => void actions.patch({ pitch_smoothing: x / 100 })}
-            />
           ) : null}
           <Slider
             label={t("indexRatio")}
@@ -773,6 +760,24 @@ export function TuningCard() {
             flash={flash("context_sec")}
             onChange={(x) => void actions.patch({ context_sec: Math.round(x * 100) / 100 })}
           />
+          {g ? (
+            <Slider
+              label={t("crossfadeLength")}
+              value={Math.round(g.crossfade_sec * 1000)}
+              min={10}
+              max={Math.max(200, Math.round(g.crossfade_sec * 1000))}
+              step={10}
+              testId="crossfade"
+              note={
+                effect("crossfade_sec") ??
+                ((g.lite_mode ?? "original") !== "original"
+                  ? `${t("crossfadeHelp")} ${t("crossfadeHelpLite1")}`
+                  : t("crossfadeHelp"))
+              }
+              flash={flash("crossfade_sec")}
+              onChange={(x) => void actions.patch({ crossfade_sec: x / 1000 })}
+            />
+          ) : null}
           {model && model.n_speakers > 1 ? (
             <FieldRow label={t("speakerId")}>
               {(labelId) => (

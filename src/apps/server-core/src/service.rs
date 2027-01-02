@@ -2529,7 +2529,6 @@ struct Worker {
     buf_in: Vec<f32>,
     buf_out: Vec<f32>,
     applied_pitch: f32,
-    applied_smoothing: f32,
     applied_speaker: u32,
     applied_index: (f32, f32),
     applied_noise: rvcn::NoiseConfig,
@@ -2585,7 +2584,6 @@ impl Worker {
             buf_in: Vec::new(),
             buf_out: Vec::new(),
             applied_pitch: 0.0,
-            applied_smoothing: 0.0,
             applied_speaker: 0,
             applied_index: (0.0, 0.5),
             applied_noise: rvcn::NoiseConfig::default(),
@@ -3503,7 +3501,6 @@ impl Worker {
                     );
                     self.set_status(|s| s.engine = Some(es));
                     self.applied_pitch = d.model_settings.pitch_shift as f32;
-                    self.applied_smoothing = 0.0;
                     self.applied_speaker = d.model_settings.speaker_id;
                     self.applied_index = (
                         d.model_settings.index_ratio as f32,
@@ -3622,10 +3619,6 @@ impl Worker {
             );
             if pitch != self.applied_pitch && engine.set_pitch_shift(pitch).is_ok() {
                 self.applied_pitch = pitch;
-            }
-            let smoothing = d.model_settings.pitch_smoothing as f32;
-            if smoothing != self.applied_smoothing && engine.set_smoothing(smoothing).is_ok() {
-                self.applied_smoothing = smoothing;
             }
             if speaker != self.applied_speaker && engine.set_speaker_id(speaker).is_ok() {
                 self.applied_speaker = speaker;

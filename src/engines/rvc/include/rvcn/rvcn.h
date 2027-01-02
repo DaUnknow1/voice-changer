@@ -303,8 +303,6 @@ RVCN_API int rvcn_stream_reset(rvcn_stream* s);
 RVCN_API int rvcn_stream_set_sample_rates(rvcn_stream* s, int32_t in_sample_rate, int32_t out_sample_rate);
 /* Effective from the next chunk. */
 RVCN_API int rvcn_stream_set_pitch_shift(rvcn_stream* s, float semitones);
-/* Smooths the estimated pitch before the voice is made from it: 0 (off, the state after create) .. 1.  Live. */
-RVCN_API int rvcn_stream_set_smoothing(rvcn_stream* s, float amount);
 RVCN_API int rvcn_stream_set_speaker_id(rvcn_stream* s, int32_t speaker_id);
 /* index_ratio (0..1) and protect (0..0.5) from the next chunk.  Without an index: accepted, no effect. */
 RVCN_API int rvcn_stream_set_index(rvcn_stream* s, float index_ratio, float protect);

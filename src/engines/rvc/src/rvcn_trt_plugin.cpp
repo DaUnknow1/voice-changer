@@ -158,10 +158,6 @@ int t_set_pitch(void* self, float st) {
   static_cast<TrtBackend*>(self)->sp->opt.pitch = st;
   return RVCN_OK;
 }
-int t_set_smoothing(void* self, float amount) {
-  static_cast<TrtBackend*>(self)->sp->opt.smoothing = amount;
-  return RVCN_OK;
-}
 int t_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
   auto* b = static_cast<TrtBackend*>(self);
   if (sid == b->sp->opt.speaker) return RVCN_OK;
@@ -350,7 +346,6 @@ __attribute__((visibility("default"))) int rvcn_trt_create(const rvcn_backend_pa
     out->process_window = t_process;
     out->reset = t_reset;
     out->set_pitch = t_set_pitch;
-    out->set_smoothing = t_set_smoothing;
     out->set_speaker = t_set_speaker;
     out->destroy = t_destroy;
     out->self = b.release();

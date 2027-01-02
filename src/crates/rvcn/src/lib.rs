@@ -1162,12 +1162,6 @@ impl Engine {
         check(unsafe { sys::rvcn_stream_set_pitch_shift(self.raw.as_ptr(), semitones) })
     }
 
-    /// 推定した音高をなめらかにする強さ (0 = なし 〜 1)。次のチャンクから有効。作った直後は 0。
-    pub fn set_smoothing(&mut self, amount: f32) -> Result<()> {
-        // SAFETY: raw は有効。
-        check(unsafe { sys::rvcn_stream_set_smoothing(self.raw.as_ptr(), amount) })
-    }
-
     /// 話者 ID の変更。GPU バックエンドでは [`Error::Unsupported`] (作り直しが必要。`info().speaker_needs_rebuild`)。
     pub fn set_speaker_id(&mut self, speaker_id: u32) -> Result<()> {
         let speaker = i32::try_from(speaker_id)

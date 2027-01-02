@@ -83,11 +83,6 @@ int m_set_pitch(void* self, float st) {
   (b->sp ? b->sp->opt : b->gp->opt).pitch = st;
   return RVCN_OK;
 }
-int m_set_smoothing(void* self, float amount) {
-  auto* b = static_cast<MetalBackend*>(self);
-  (b->sp ? b->sp->opt : b->gp->opt).smoothing = amount;
-  return RVCN_OK;
-}
 int m_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
   if (sid == static_cast<MetalBackend*>(self)->speaker) return RVCN_OK;
   std::snprintf(err, errn, "metal backend: the speaker is part of the compiled graph; create a new stream to change it");
@@ -209,7 +204,6 @@ extern "C" int rvcn_metal_create(const rvcn_backend_params* p, rvcn_backend_inst
     out->process_window = m_process;
     out->reset = m_reset;
     out->set_pitch = m_set_pitch;
-    out->set_smoothing = m_set_smoothing;
     out->set_speaker = m_set_speaker;
     out->destroy = m_destroy;
     out->self = b.release();
