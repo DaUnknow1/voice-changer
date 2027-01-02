@@ -688,6 +688,20 @@ export function TuningCard() {
           {settings?.model_id && ms?.voice_pitch_hz !== undefined && model?.has_f0 !== false ? (
             <PitchMatch modelId={settings.model_id} target={ms.voice_pitch_hz} disabled={off} />
           ) : null}
+          {ms?.pitch_smoothing !== undefined ? (
+            <Slider
+              label={t("pitchSmoothing")}
+              value={Math.round(ms.pitch_smoothing * 100)}
+              min={0}
+              max={100}
+              step={5}
+              disabled={off || model?.has_f0 === false}
+              testId="pitch-smoothing"
+              note={effect("pitch_smoothing") ?? t("pitchSmoothingHelp")}
+              flash={flash("pitch_smoothing")}
+              onChange={(x) => void actions.patch({ pitch_smoothing: x / 100 })}
+            />
+          ) : null}
           <Slider
             label={t("indexRatio")}
             value={v.index_ratio}

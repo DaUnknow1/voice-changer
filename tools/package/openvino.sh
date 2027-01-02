@@ -1,4 +1,4 @@
-# Windows の配布物に入れる OpenVINO (HuBERT を Intel の NPU で動かすときのランタイム)。common.sh の後に source して使う。
+# Windows の配布物に入れる OpenVINO (HuBERT などを Intel の NPU で、歌声の分離を NPU か CPU で動かすときのランタイム)。common.sh の後に source して使う。
 #   fetch_openvino         PyPI の wheel を $OUT/build-openvino に取得する (版は固定。大きさと SHA-256 を照合する)
 #   add_openvino <置き場>  wheel から、要る DLL とライセンスの文書だけを <置き場>/openvino に入れる
 # 単体で試すとき:
@@ -6,7 +6,7 @@
 # 要るもの: curl、sha256sum、python3 (wheel = zip の展開)
 # 環境変数: VCCLIENT_OPENVINO_WHEEL=<取得してある wheel> (接続せずに作るとき。照合は同じ)
 #
-# DLL は変更しない。CPU / GPU / AUTO などのプラグインと、IR 以外のモデルの読み込み (ONNX など) は使わないので入れない。
+# DLL は変更しない。CPU のプラグインは、歌声の分離を CPU で動かすのに使う。GPU / AUTO などのプラグインと、IR 以外のモデルの読み込み (ONNX など) は使わないので入れない。
 # wheel に無くて、利用者の PC に要るもの:
 #   msvcp140.dll、vcruntime140.dll、vcruntime140_1.dll  Visual C++ 2015-2022 再頒布可能パッケージ (x64) の 14.42 以降
 #   ze_loader.dll                                       Intel の NPU (か GPU) のドライバに入っている
@@ -18,7 +18,7 @@ OPENVINO_SHA256=f5a3de8eca410d150e807a40118e67331b0053e133a375dfce87dc8b7aa914fb
 OPENVINO_DLLS=(
   openvino.dll openvino_c.dll openvino_ir_frontend.dll
   openvino_intel_npu_plugin.dll openvino_intel_npu_compiler.dll openvino_intel_npu_compiler_loader.dll
-  openvino_intel_npu_vm_runtime.dll tbb12.dll
+  openvino_intel_npu_vm_runtime.dll openvino_intel_cpu_plugin.dll tbb12.dll
 )
 OPENVINO_NOTICES=(
   runtime-third-party-programs.txt onednn_third-party-programs.txt onetbb_third-party-programs.txt

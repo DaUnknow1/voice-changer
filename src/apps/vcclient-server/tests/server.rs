@@ -421,7 +421,7 @@ async fn rest_flow_and_websocket_audio() {
     );
     assert_eq!(
         info["defaults"]["model"],
-        json!({"pitch_shift": 0.0, "index_ratio": 0.0, "chunk_sec": 0.08, "context_sec": 0.4, "speaker_id": 0, "protect": 0.5, "voice_pitch_hz": 0.0})
+        json!({"pitch_shift": 0.0, "index_ratio": 0.0, "chunk_sec": 0.08, "context_sec": 0.4, "speaker_id": 0, "protect": 0.5, "pitch_smoothing": 0.0, "voice_pitch_hz": 0.0})
     );
     let (code, e) = http(
         addr,
@@ -1397,7 +1397,7 @@ async fn model_slot_files_settings_and_restart() {
     );
     assert_eq!(
         r["settings"]["model"],
-        json!({"pitch_shift": 4.0, "index_ratio": 0.75, "chunk_sec": 0.12, "context_sec": 0.4, "speaker_id": 0, "protect": 0.33, "voice_pitch_hz": 0.0})
+        json!({"pitch_shift": 4.0, "index_ratio": 0.75, "chunk_sec": 0.12, "context_sec": 0.4, "speaker_id": 0, "protect": 0.33, "pitch_smoothing": 0.0, "voice_pitch_hz": 0.0})
     );
     assert_eq!(
         (
@@ -1440,7 +1440,7 @@ async fn model_slot_files_settings_and_restart() {
     let (_, r) = http(addr, "POST", "/api/v1/models/two/select", None).await;
     assert_eq!(
         r["settings"]["model"],
-        json!({"pitch_shift": 0.0, "index_ratio": 0.0, "chunk_sec": 0.08, "context_sec": 0.4, "speaker_id": 0, "protect": 0.5, "voice_pitch_hz": 0.0})
+        json!({"pitch_shift": 0.0, "index_ratio": 0.0, "chunk_sec": 0.08, "context_sec": 0.4, "speaker_id": 0, "protect": 0.5, "pitch_smoothing": 0.0, "voice_pitch_hz": 0.0})
     );
     assert_eq!(r["settings"]["global"]["threads"], 3);
     http(
@@ -1501,7 +1501,7 @@ async fn model_slot_files_settings_and_restart() {
     let (_, r) = http(addr, "POST", "/api/v1/models/one/select", None).await;
     assert_eq!(
         r["settings"]["model"],
-        json!({"pitch_shift": 4.0, "index_ratio": 0.75, "chunk_sec": 0.12, "context_sec": 0.6, "speaker_id": 2, "protect": 0.33, "voice_pitch_hz": 0.0})
+        json!({"pitch_shift": 4.0, "index_ratio": 0.75, "chunk_sec": 0.12, "context_sec": 0.6, "speaker_id": 2, "protect": 0.33, "pitch_smoothing": 0.0, "voice_pitch_hz": 0.0})
     );
     http(addr, "POST", "/api/v1/models/two/select", None).await;
     srv.shutdown().await;
@@ -1526,7 +1526,7 @@ async fn model_slot_files_settings_and_restart() {
     assert_eq!(g["settings"]["model_id"], "two");
     assert_eq!(
         g["settings"]["model"],
-        json!({"pitch_shift": -3.0, "index_ratio": 0.0, "chunk_sec": 0.08, "context_sec": 0.4, "speaker_id": 7, "protect": 0.5, "voice_pitch_hz": 0.0})
+        json!({"pitch_shift": -3.0, "index_ratio": 0.0, "chunk_sec": 0.08, "context_sec": 0.4, "speaker_id": 7, "protect": 0.5, "pitch_smoothing": 0.0, "voice_pitch_hz": 0.0})
     );
     assert_eq!(
         (
@@ -1562,7 +1562,7 @@ async fn model_slot_files_settings_and_restart() {
     );
     assert_eq!(
         one["settings"],
-        json!({"pitch_shift": 4.0, "index_ratio": 0.75, "chunk_sec": 0.12, "context_sec": 0.6, "speaker_id": 2, "protect": 0.33, "voice_pitch_hz": 0.0})
+        json!({"pitch_shift": 4.0, "index_ratio": 0.75, "chunk_sec": 0.12, "context_sec": 0.6, "speaker_id": 2, "protect": 0.33, "pitch_smoothing": 0.0, "voice_pitch_hz": 0.0})
     );
     assert_eq!(
         (

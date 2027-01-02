@@ -33,7 +33,7 @@ extern "C" int rvcn_directml_create_npu(const rvcn_backend_params*, const char* 
 extern "C" int rvcn_directml_devices(rvcn_device_info* out, int32_t capacity);
 extern "C" int rvcn_directml_npu_status(const char* openvino_dir, std::string& name, std::string& reason);
 void* rvcn_directml_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir,
-                                   const char* cache_dir, rvcn_npu_tensor* tensors, int32_t count);
+                                   const char* cache_dir, int32_t cpu_threads, rvcn_npu_tensor* tensors, int32_t count);
 void rvcn_directml_npu_net_run(void* net);
 void rvcn_directml_npu_net_destroy(void* net);
 #endif
@@ -115,6 +115,10 @@ int cpu_set_pitch(void* self, float st) {
   static_cast<CpuBackend*>(self)->pipe->set_pitch(st);
   return RVCN_OK;
 }
+int cpu_set_smoothing(void* self, float amount) {
+  static_cast<CpuBackend*>(self)->pipe->set_smoothing(amount);
+  return RVCN_OK;
+}
 int cpu_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
   try {
     static_cast<CpuBackend*>(self)->pipe->set_speaker(sid);
@@ -185,6 +189,7 @@ int cpu_create(const rvcn_backend_params* p, rvcn_backend_instance* out, char* e
     out->skip_window = cpu_skip;
     out->resume = cpu_resume;
     out->set_pitch = cpu_set_pitch;
+    out->set_smoothing = cpu_set_smoothing;
     out->set_speaker = cpu_set_speaker;
     out->destroy = cpu_destroy;
     out->self = b.release();
@@ -742,7 +747,7 @@ int rvcn_npu_status(const char* openvino_dir, char* name, size_t name_size, char
 }
 
 int rvcn_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir, const char* cache_dir,
-                        rvcn_npu_tensor* tensors, int32_t count, rvcn_npu_net** net) {
+                        int32_t cpu_threads, rvcn_npu_tensor* tensors, int32_t count, rvcn_npu_net** net) {
   bool ok = xml && xml_size && weights && weights_size && tensors && count > 0 && net;
   for (int32_t i = 0; ok && i < count; ++i) ok = tensors[i].name && tensors[i].dims && tensors[i].rank > 0;
   if (!ok) {
@@ -752,12 +757,13 @@ int rvcn_npu_net_create(const char* xml, size_t xml_size, const void* weights, s
   *net = nullptr;
   return guard(RVCN_ERR_LOAD, [&] {
 #ifdef RVCN_WITH_DIRECTML
-    *net = static_cast<rvcn_npu_net*>(rvcn_directml_npu_net_create(xml, xml_size, weights, weights_size, openvino_dir, cache_dir, tensors, count));
+    *net = static_cast<rvcn_npu_net*>(rvcn_directml_npu_net_create(xml, xml_size, weights, weights_size, openvino_dir, cache_dir, cpu_threads, tensors, count));
     return int(RVCN_OK);
 #else
     (void)openvino_dir;
     (void)cache_dir;
-    seterr("the NPU is not supported by this build (Windows builds only)");
+    (void)cpu_threads;
+    seterr("OpenVINO is not supported by this build (Windows builds only)");
     return int(RVCN_ERR_UNSUPPORTED);
 #endif
   });
@@ -1117,6 +1123,18 @@ int rvcn_stream_set_pitch_shift(rvcn_stream* s, float semitones) {
     return RVCN_ERR_ARG;
   }
   return guard(RVCN_ERR_RUNTIME, [&] { return s->be.set_pitch(s->be.self, semitones); });
+}
+
+int rvcn_stream_set_smoothing(rvcn_stream* s, float amount) {
+  if (!s || !(amount >= 0.f && amount <= 1.f)) {
+    seterr("rvcn_stream_set_smoothing: invalid argument (range 0..1)");
+    return RVCN_ERR_ARG;
+  }
+  return guard(RVCN_ERR_RUNTIME, [&] {
+    if (s->be.set_smoothing) return s->be.set_smoothing(s->be.self, amount);
+    seterr("rvcn_stream_set_smoothing: not supported by this backend");
+    return int(RVCN_ERR_UNSUPPORTED);
+  });
 }
 
 int rvcn_stream_set_speaker_id(rvcn_stream* s, int32_t speaker) {

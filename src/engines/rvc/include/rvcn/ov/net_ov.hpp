@@ -1,4 +1,5 @@
-// rvc-native: a small network of the application (its noise removal) on the same OpenVINO device as HuBERT (Windows).
+// rvc-native: a small network of the application (its noise removal) on the same OpenVINO device as HuBERT, or on
+// the CPU (Windows).
 // The application brings the network as OpenVINO IR with free dimensions and says how large each named input is.  It
 // reads and writes the tensors in place, and every call computes all outputs from all inputs: what the network remembers
 // has to be among them.
@@ -23,7 +24,7 @@ class NetOv {
   std::vector<Tensor> tensors;
 
   NetOv(std::shared_ptr<Runtime> rt, const char* xml, size_t xml_size, const void* weights, size_t weights_size, std::vector<Tensor> t,
-        const std::string& cache_dir)
+        const std::string& device, int cpu_threads, const std::string& cache_dir)
       : tensors(std::move(t)), rt_(std::move(rt)) {
     Handle<ov_model> model(rt_->ov_model_free);
     {
@@ -46,7 +47,9 @@ class NetOv {
     std::vector<ov_partial_shape> shapes;
     for (auto& d : dims) shapes.push_back({{int64_t(d.size()), int64_t(d.size())}, d.data()});
     rt_->check(rt_->ov_model_reshape(model.get(), names.data(), shapes.data(), names.size()), "setting the size of the network");
-    compiled_ = rt_->compile_cached(model.get(), feature_device(), {{"PERFORMANCE_HINT", "LATENCY"}}, cache_dir);
+    Runtime::Properties props{{"PERFORMANCE_HINT", "LATENCY"}};
+    if (cpu_threads > 0) props.emplace_back("INFERENCE_NUM_THREADS", std::to_string(cpu_threads));
+    compiled_ = rt_->compile_cached(model.get(), device, props, cache_dir);
     rt_->check(rt_->ov_compiled_model_create_infer_request(compiled_.get(), request_.out()), "creating the inference request");
     for (Tensor& x : tensors) {
       Handle<ov_tensor> h(rt_->ov_tensor_free);

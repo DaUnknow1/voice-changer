@@ -213,7 +213,7 @@ class DmlPipeline {
     for (int t = 0; rmvpe_ && t < f0_frames; ++t) f0_raw[size_t(t)] = f0_[size_t(t)] = Rmvpe::decode(&sal_[size_t(t) * 360]);
     // every call, also while the index is switched off (ratio 0): the history has to follow the F0 cache
     if (has_f0 && mixer.index) mixer.set_voicing(f0_raw.data(), f0_frames, opt.f0_mode == F0Mode::Rolling ? opt.block_samples / 160 : 0, f0_new_);
-    if (has_f0) Pipeline::post_f0(f0_.data(), f0_frames, opt.pitch, pitch_.data(), pitchf_.data());
+    if (has_f0) Pipeline::post_f0(f0_.data(), f0_frames, opt.pitch, pitch_.data(), pitchf_.data(), opt.smoothing);
     if (!has_f0) {
     } else if (opt.f0_mode == F0Mode::Rolling) {
       const int shift = opt.block_samples / 160;
@@ -269,7 +269,7 @@ class DmlPipeline {
 
 // ------------------------------------------------------------------------------------------------
 // Whole pipeline as ONE graph: wave + mel + noise in, audio out, nothing read back in between.
-// Runtime inputs (see slot[]): wave, mel, pitch shift factor, NSF noise, rnd, [rolling: state = pitchf[T] | coarse[T]
+// Runtime inputs (see slot[]): wave, mel, [pitch shift factor, amount of smoothing], NSF noise, rnd, [rolling: state = pitchf[T] | coarse[T]
 // of the previous call].  Output (one tensor, [1,1,1,out_total]): audio | pitchf[T] | coarse[T] |
 // f0_raw[f0_frames] | (debug) phone[768*T].  In rolling mode the pitchf | coarse part is the next state: a backend copies
 // it back into the state input after every run (on the GPU: Runner::set_feedback) and zeroes it on reset.
@@ -602,9 +602,10 @@ class DmlSinglePipeline {
       // ---- F0 on the GPU ----
       if (!astra) f0 = F0Graph::decode(g, sal, f0_frames);
       slot[U_SHIFT] = {0, int(g.runtime_inputs())};
-      X shift = g.input({1, 1, 1, 1});
-      X fi = g.mul(F0Graph::interpolate(g, f0, f0_frames), Graph::strided(shift, {1, 1, n, 1}, {0, 0, 0, 0}));
-      X row = Graph::reshape(fi, {1, 1, 1, n});
+      X pitch_in = g.input({1, 1, 1, 2});
+      X shift = g.slice(pitch_in, 3, 0, 1), smoothing = g.slice(pitch_in, 3, 1, 1);
+      X track = F0Graph::smooth(g, Graph::reshape(F0Graph::interpolate(g, f0, f0_frames), {1, 1, 1, n}), smoothing);
+      X row = g.mul(track, Graph::broadcast_last(shift, n));
       X pf, coarse;
       if (rolling) {
         // cache semantics of pipeline.hpp restricted to the last T frames: shift by block/160, then frames
@@ -744,10 +745,11 @@ class DmlSinglePipeline {
     const int Tf = synth_->rnd_frames(), C = synth_->inter;
     for (int t = 0; t < Tf; ++t)
       for (int c = 0; c < C; ++c) rnd_t_[size_t(c) * Tf + t] = rnd[size_t(t) * C + c];
-    shift_ = float(std::pow(2.0, opt.pitch / 12.0));
+    shift_[0] = float(std::pow(2.0, opt.pitch / 12.0));
+    shift_[1] = float(opt.smoothing);
     ptrs_[U_WAVE] = window;
     ptrs_[U_MEL] = astra_ ? f0_in_.data() : rmvpe_ ? rmvpe_->mel() : nullptr;
-    ptrs_[U_SHIFT] = has_f0 ? &shift_ : nullptr;
+    ptrs_[U_SHIFT] = has_f0 ? shift_ : nullptr;
     ptrs_[U_NOISE] = has_f0 ? noise : nullptr;
     ptrs_[U_RND] = rnd_t_.data();
     ptrs_[U_ANOISE] = synth_->refine ? noise + synth_->rg_source_noise() : nullptr;
@@ -785,7 +787,7 @@ class DmlSinglePipeline {
   std::vector<const float*> ptrs_;
   std::vector<float> rnd_, rnd_t_, noise_, all_;
   size_t rnd_n_ = 0, noise_n_ = 0;
-  float shift_ = 1.f;
+  float shift_[2] = {1.f, 0.f};  // U_SHIFT
   NormalRng rng_;
 };
 

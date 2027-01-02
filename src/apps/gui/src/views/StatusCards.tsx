@@ -65,6 +65,7 @@ export function PerformanceCard() {
       [t("latCrossfade"), crossfade],
     );
     if (e.resample_delay_sec > 0) parts.push([t("latResample"), e.resample_delay_sec * 1000]);
+    if (status.separation?.delay_ms) parts.push([t("separation"), status.separation.delay_ms]);
     if (status.noise?.denoise_delay_ms) parts.push([t("denoise"), status.noise.denoise_delay_ms]);
     // 音声デバイス側: サーバが実際に把握している分だけ (古いサーバには項目が無い)
     if (status.route.input === "mic") {
@@ -88,6 +89,7 @@ export function PerformanceCard() {
       [t("latCrossfade"), crossfade],
     );
     if (e.resample_delay_sec > 0) parts.push([t("latResample"), e.resample_delay_sec * 1000]);
+    if (status.separation?.delay_ms) parts.push([t("separation"), status.separation.delay_ms]);
     if (status.noise?.denoise_delay_ms) parts.push([t("denoise"), status.noise.denoise_delay_ms]);
     parts.push([t("latPlayQueue"), browser.playQueueMs]);
     if (browser.outputLatencyMs > 0) parts.push([t("latOutput"), browser.outputLatencyMs]);

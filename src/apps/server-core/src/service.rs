@@ -19,6 +19,7 @@ use crate::{
     reset,
     ring::{self, Consumer, Producer},
     samples::{self, SampleProgress, SampleSpec, SampleState},
+    separate::{self, Separator},
     settings::{self, Effect, GlobalSettings, ModelSettings, SettingsView},
     shared::{SharedModels, SharedOptions, SharedState, SharedStatus},
 };
@@ -425,6 +426,17 @@ pub struct NoiseStatus {
     pub denoise_device: &'static str,
 }
 
+/// 歌声の分離の状態 (直近のブロック。無効なら 0 と "")。
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct SeparationStatus {
+    /// かかった時間 (`proc_ms` に含まれる。計算は 0.37 秒分ずつまとめて行うので、ブロックによって大きく違う)。
+    pub ms: f64,
+    /// 分離が加える遅れ (ms)。
+    pub delay_ms: f64,
+    /// 動いている場所 ("cpu" / "npu")。
+    pub device: &'static str,
+}
+
 impl Default for NoiseStatus {
     fn default() -> Self {
         NoiseStatus {
@@ -455,6 +467,7 @@ pub struct Status {
     pub input_level_db: f32,
     pub output_level_db: f32,
     pub noise: NoiseStatus,
+    pub separation: SeparationStatus,
     /// 入力の声の高さ (最近の、声のある部分の中央値)。止めても最後の値が残り、次に始めると測り直す。
     pub input_pitch: PitchStatus,
     pub ws: Option<crate::port::PortStatus>,
@@ -1183,6 +1196,7 @@ impl ServerCore {
             input_level_db: -120.0,
             output_level_db: -120.0,
             noise: NoiseStatus::default(),
+            separation: SeparationStatus::default(),
             input_pitch: PitchStatus::default(),
             ws: None,
             last_error: None,
@@ -2499,6 +2513,9 @@ struct Worker {
     denoiser: Option<Denoiser>,
     /// 直前のブロックにノイズ除去を掛けたか (false なら、次に掛けるときに履歴を消す)。
     denoising: bool,
+    /// 歌声の分離 (同じ扱い)。
+    separator: Option<Separator>,
+    separating: bool,
     /// 入力の声の高さの測定。
     pitch: PitchMeter,
     /// エンジンに設定してある (入力レート, 出力レート)。
@@ -2512,6 +2529,7 @@ struct Worker {
     buf_in: Vec<f32>,
     buf_out: Vec<f32>,
     applied_pitch: f32,
+    applied_smoothing: f32,
     applied_speaker: u32,
     applied_index: (f32, f32),
     applied_noise: rvcn::NoiseConfig,
@@ -2555,6 +2573,8 @@ impl Worker {
             passthrough: false,
             denoiser: None,
             denoising: false,
+            separator: None,
+            separating: false,
             pitch: PitchMeter::new(16_000),
             rates: (0, 0),
             session: None,
@@ -2565,6 +2585,7 @@ impl Worker {
             buf_in: Vec::new(),
             buf_out: Vec::new(),
             applied_pitch: 0.0,
+            applied_smoothing: 0.0,
             applied_speaker: 0,
             applied_index: (0.0, 0.5),
             applied_noise: rvcn::NoiseConfig::default(),
@@ -3482,6 +3503,7 @@ impl Worker {
                     );
                     self.set_status(|s| s.engine = Some(es));
                     self.applied_pitch = d.model_settings.pitch_shift as f32;
+                    self.applied_smoothing = 0.0;
                     self.applied_speaker = d.model_settings.speaker_id;
                     self.applied_index = (
                         d.model_settings.index_ratio as f32,
@@ -3526,6 +3548,7 @@ impl Worker {
                         p.reset();
                     }
                     self.denoising = false;
+                    self.separating = false;
                     self.pitch = PitchMeter::new(16_000);
                     self.sync_rates();
                     self.shared.port.discard_input();
@@ -3569,6 +3592,28 @@ impl Worker {
                 t0.elapsed().as_secs_f64() * 1000.0
             );
         }
+        let device = separate::Device::new(&d.global.separate_device);
+        if d.global.separate && self.separator.as_ref().is_none_or(|s| s.device() != device) {
+            // ノイズ除去と同じく、NPU では最初だけ時間がかかる
+            self.set_status(|s| s.state = State::Loading);
+            self.separator = None;
+            self.separating = false;
+            let t0 = Instant::now();
+            match Separator::new(self.rates.0, device, &self.shared.cache_dir()) {
+                Ok(s) => self.separator = Some(s),
+                Err(e) => {
+                    self.fail(format!("vocal separation: {e}"));
+                    self.mark_applied(generation);
+                    return;
+                }
+            }
+            log_info!(
+                "engine",
+                "vocal separation loaded device={} ms={:.0}",
+                self.separator.as_ref().map_or("", |s| s.description()),
+                t0.elapsed().as_secs_f64() * 1000.0
+            );
+        }
         // 即時反映の項目
         if let Some((_, engine)) = self.engine.as_mut() {
             let (pitch, speaker) = (
@@ -3577,6 +3622,10 @@ impl Worker {
             );
             if pitch != self.applied_pitch && engine.set_pitch_shift(pitch).is_ok() {
                 self.applied_pitch = pitch;
+            }
+            let smoothing = d.model_settings.pitch_smoothing as f32;
+            if smoothing != self.applied_smoothing && engine.set_smoothing(smoothing).is_ok() {
+                self.applied_smoothing = smoothing;
             }
             if speaker != self.applied_speaker && engine.set_speaker_id(speaker).is_ok() {
                 self.applied_speaker = speaker;
@@ -3660,6 +3709,7 @@ impl Worker {
                 p.reset();
             }
             self.denoising = false;
+            self.separating = false;
             self.pitch = PitchMeter::new(in_rate);
         }
         if self.pass.is_none() {
@@ -3789,9 +3839,41 @@ impl Worker {
                 error = Some(e.to_string());
             }
         }
+        let mut separation = SeparationStatus::default();
+        let mut separating = false;
+        if !passthrough
+            && self.desired.global.separate
+            && let Some(s) = self.separator.as_mut()
+        {
+            let t = Instant::now();
+            // 伴奏は、ノイズ除去と変換が歌声を遅らせる分だけ待たせる
+            let mut wait = (self.engine.as_ref()).map_or(0.0, |(_, e)| e.info().latency_sec);
+            if self.desired.global.denoise_limit().is_some()
+                && let Some(n) = self.denoiser.as_mut()
+            {
+                n.set_rate(self.rates.0);
+                wait += n.delay_ms() / 1000.0;
+            }
+            s.set_rate(self.rates.0);
+            s.set_output(self.rates.1, wait);
+            if !self.separating {
+                s.reset();
+            }
+            if let Err(e) = s.process(&mut self.buf_in) {
+                error = Some(format!("vocal separation: {e}"));
+            }
+            separation = SeparationStatus {
+                ms: t.elapsed().as_secs_f64() * 1000.0,
+                delay_ms: s.delay_ms(),
+                device: s.device().name(),
+            };
+            separating = true;
+        }
+        self.separating = separating;
         let (mut denoise_ms, mut denoise_delay_ms, mut denoise_device) = (0.0, 0.0, "");
         let mut denoising = false;
         if !passthrough
+            && error.is_none()
             && let Some(limit) = self.desired.global.denoise_limit()
             && let Some(n) = self.denoiser.as_mut()
         {
@@ -3840,6 +3922,9 @@ impl Worker {
             self.buf_out = block;
             self.fail(e);
             return;
+        }
+        if separating && let Some(s) = self.separator.as_mut() {
+            s.add_music(&mut block, self.desired.global.music_level as f32);
         }
         // モニタには、出力ゲインを掛ける前の音声を渡す (モニタの音量は monitor_gain_db だけで決まる)
         let out_rate = self.rates.1;
@@ -3894,6 +3979,7 @@ impl Worker {
         st.input_level_db = in_db;
         st.output_level_db = out_db;
         st.noise = noise;
+        st.separation = separation;
         st.input_pitch = self.pitch.status();
         if self.perf.blocks % 4 == 0 {
             st.revision += 1;

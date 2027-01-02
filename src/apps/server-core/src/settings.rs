@@ -50,6 +50,8 @@ pub struct ModelSettings {
     /// 無声部の保護 (0〜0.5。0.5 = 無効)。index 検索が効いていて F0 ありのモデルのときだけ効く:
     /// 無声フレームの特徴を「protect × 検索後 + (1 − protect) × 検索前」にする (0 で検索前に完全に戻す)。 [即時]
     pub protect: f64,
+    /// 推定した音高をなめらかにする強さ (0〜1。0 = なし)。震えや 1 フレームだけの誤りが減る。F0 なしのモデルでは効果なし。 [即時]
+    pub pitch_smoothing: f64,
     /// この声のふだんの高さ (Hz。0: 分からない)。変換には使わない: 画面が、話している人の高さ (`status.input_pitch`) から
     /// `pitch_shift` を求めるのに使う。 [即時]
     pub voice_pitch_hz: f64,
@@ -64,6 +66,7 @@ impl Default for ModelSettings {
             context_cs: 40,
             speaker_id: 0,
             protect: 0.5,
+            pitch_smoothing: 0.0,
             voice_pitch_hz: 0.0,
         }
     }
@@ -89,6 +92,11 @@ impl ModelSettings {
         }
         if !(0.0..=0.5).contains(&self.protect) {
             return Err(ServerCoreError::invalid("protect must be within 0..0.5"));
+        }
+        if !(0.0..=1.0).contains(&self.pitch_smoothing) {
+            return Err(ServerCoreError::invalid(
+                "pitch_smoothing must be within 0..1",
+            ));
         }
         if self.voice_pitch_hz != 0.0 && !(40.0..=1000.0).contains(&self.voice_pitch_hz) {
             return Err(ServerCoreError::invalid(
@@ -167,6 +175,12 @@ pub struct GlobalSettings {
     pub max_backlog_cs: u32,
     /// 変換せず素通し。 [即時]
     pub passthrough: bool,
+    /// 歌声の分離: 変換の前の入力を歌声と伴奏に分け、歌声だけを変換する。遅延が約 0.63 秒増える。素通しには効かない。 [即時]
+    pub separate: bool,
+    /// 分離を動かす場所: "cpu" / "npu" (Intel の NPU)。エンジンは作り直さない。 [即時]
+    pub separate_device: String,
+    /// 分けた伴奏を、変換した声に混ぜ直す音量 (0〜2。0 = 混ぜない、1 = 元のまま)。 [即時]
+    pub music_level: f64,
     /// ノイズ対策の全体の切り替え。false なら下の 4 つ (ノイズ除去 / フィルタ / ノイズゲート / 音量調整) はどれも働かない。
     /// 4 つとも既定は false なので、既定では何も働かない。素通しには効かない。 [即時]
     pub noise_control: bool,
@@ -225,6 +239,9 @@ impl Default for GlobalSettings {
             monitor_gain_db: 0.0,
             max_backlog_cs: 40,
             passthrough: false,
+            separate: false,
+            separate_device: "cpu".into(),
+            music_level: 1.0,
             noise_control: true,
             denoise: false,
             denoise_limit_db: 24.0,
@@ -296,6 +313,14 @@ impl GlobalSettings {
                     "{what} must be within -60..24 dB"
                 )));
             }
+        }
+        if !matches!(self.separate_device.as_str(), "cpu" | "npu") {
+            return Err(ServerCoreError::invalid(
+                "separate_device must be cpu or npu",
+            ));
+        }
+        if !(0.0..=2.0).contains(&self.music_level) {
+            return Err(ServerCoreError::invalid("music_level must be within 0..2"));
         }
         if !(1.0..=100.0).contains(&self.denoise_limit_db) {
             return Err(ServerCoreError::invalid(
@@ -375,9 +400,10 @@ impl GlobalSettings {
     pub fn effect(key: &str) -> Effect {
         match key {
             "input_gain_db" | "output_gain_db" | "monitor_gain_db" | "passthrough"
-            | "max_backlog_sec" | "prevent_sleep" | "gpu_cache_max_gb" | "noise_control"
-            | "denoise" | "denoise_limit_db" | "denoise_device" | "noise_filter"
-            | "highpass_hz" | "lowpass_hz" | "noise_gate" | "noise_gate_db" | "level_match"
+            | "max_backlog_sec" | "prevent_sleep" | "gpu_cache_max_gb" | "separate"
+            | "separate_device" | "music_level" | "noise_control" | "denoise"
+            | "denoise_limit_db" | "denoise_device" | "noise_filter" | "highpass_hz"
+            | "lowpass_hz" | "noise_gate" | "noise_gate_db" | "level_match"
             | "level_match_rate" => Effect::Immediate,
             _ => Effect::Rebuild,
         }
@@ -510,7 +536,7 @@ mod tests {
         }
         assert_eq!(
             serde_json::to_string(&ModelSettings::default()).unwrap(),
-            r#"{"pitch_shift":0.0,"index_ratio":0.0,"chunk_sec":0.08,"context_sec":0.4,"speaker_id":0,"protect":0.5,"voice_pitch_hz":0.0}"#
+            r#"{"pitch_shift":0.0,"index_ratio":0.0,"chunk_sec":0.08,"context_sec":0.4,"speaker_id":0,"protect":0.5,"pitch_smoothing":0.0,"voice_pitch_hz":0.0}"#
         );
         for bad in ["0.085", "0.0801", "-0.01", "\"0.08\"", "1e300"] {
             assert!(
@@ -592,6 +618,25 @@ mod tests {
         );
         for key in ["gpu_device", "gpu_device_name", "feature_device"] {
             assert_eq!(GlobalSettings::effect(key), Effect::Rebuild);
+        }
+        assert_eq!((old.separate, old.separate_device.as_str()), (false, "cpu"));
+        for key in ["separate", "separate_device", "music_level"] {
+            assert_eq!(GlobalSettings::effect(key), Effect::Immediate);
+        }
+        for bad in [
+            json!({"separate_device": "gpu"}),
+            json!({"music_level": 2.1}),
+            json!({"music_level": -0.1}),
+        ] {
+            let s: GlobalSettings = serde_json::from_value(bad).unwrap();
+            assert!(s.validate().is_err());
+        }
+        for (smoothing, ok) in [(0.0, true), (1.0, true), (1.1, false), (f64::NAN, false)] {
+            let s = ModelSettings {
+                pitch_smoothing: smoothing,
+                ..Default::default()
+            };
+            assert_eq!(s.validate(None).is_ok(), ok, "{smoothing}");
         }
         assert_eq!(old.denoise_device, "cpu");
         assert_eq!(GlobalSettings::effect("denoise_device"), Effect::Immediate);

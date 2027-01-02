@@ -632,7 +632,15 @@ pub fn npu_status() -> NpuStatus {
         .clone()
 }
 
-/// NPU で動かす、声のモデル以外の小さなネットワーク (アプリのノイズ除去など)。Windows だけ。
+/// [`NpuNet`] を動かす場所。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetDevice {
+    Npu,
+    /// CPU (OpenVINO の実装。NPU は要らない)。`threads`: 1 以上。
+    Cpu { threads: usize },
+}
+
+/// NPU (か CPU) で動かす、声のモデル以外の小さなネットワーク (アプリのノイズ除去など)。Windows だけ。
 /// 入力と出力のメモリを直接読み書きする。呼び出しの間で覚えておくものは無い (要るものは入力と出力に入れておく)。
 pub struct NpuNet {
     raw: NonNull<sys::rvcn_npu_net>,
@@ -649,8 +657,13 @@ impl NpuNet {
         weights: &[u8],
         inputs: &[(&str, &[i64])],
         outputs: &[(&str, &[i64])],
+        device: NetDevice,
         cache_dir: Option<&Path>,
     ) -> Result<NpuNet> {
+        let cpu_threads = match device {
+            NetDevice::Npu => 0,
+            NetDevice::Cpu { threads } => threads.clamp(1, 256) as i32,
+        };
         let all: Vec<&(&str, &[i64])> = inputs.iter().chain(outputs).collect();
         let names = all
             .iter()
@@ -680,6 +693,7 @@ impl NpuNet {
                 weights.len(),
                 std::ptr::null(),
                 cache.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
+                cpu_threads,
                 list.as_mut_ptr(),
                 list.len() as i32,
                 &mut raw,
@@ -1146,6 +1160,12 @@ impl Engine {
     pub fn set_pitch_shift(&mut self, semitones: f32) -> Result<()> {
         // SAFETY: raw は有効。
         check(unsafe { sys::rvcn_stream_set_pitch_shift(self.raw.as_ptr(), semitones) })
+    }
+
+    /// 推定した音高をなめらかにする強さ (0 = なし 〜 1)。次のチャンクから有効。作った直後は 0。
+    pub fn set_smoothing(&mut self, amount: f32) -> Result<()> {
+        // SAFETY: raw は有効。
+        check(unsafe { sys::rvcn_stream_set_smoothing(self.raw.as_ptr(), amount) })
     }
 
     /// 話者 ID の変更。GPU バックエンドでは [`Error::Unsupported`] (作り直しが必要。`info().speaker_needs_rebuild`)。

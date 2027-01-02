@@ -374,6 +374,19 @@ export const ko: Dict = {
     "{backend} 백엔드에서는 경량 모드 2가 경량 모드 1과 같게 동작합니다 (경량 모드 2는 CPU 백엔드 전용입니다).",
   liteMode2Model:
     "이 모델은 ContentVec이 아닌 특징 추출 모델로 학습되었으므로, 경량 모드 2가 경량 모드 1과 같게 동작합니다.",
+  separation: "Vocal separation (for songs)",
+  separate: "Convert only the singing",
+  separateHelp:
+    "Takes the singing out of the music before the conversion, so that whole songs do not sound raspy. Adds about 0.6 seconds of delay. Leave it off when you speak into a microphone.",
+  separateDevice: "Run the separation on",
+  separateDeviceHelp:
+    "The NPU takes this work off the processor. The first time it is silent for several seconds while the model is compiled for the NPU.",
+  musicLevel: "Music volume (%)",
+  musicLevelHelp:
+    "How loud the music is mixed back in behind the converted voice. 0 sends only the voice. With a pitch shift other than 0, 12 or -12 the voice is out of tune with the music.",
+  pitchSmoothing: "Voice smoothing (%)",
+  pitchSmoothingHelp:
+    "Evens out trembling and sudden jumps of the pitch, which make a voice sound robotic. Turn it down if fast notes sound blurred.",
   noiseControl: "노이즈 대책",
   noiseControlHelp: "입력에 섞인 노이즈가 목소리로 변환되는 것을 줄입니다. 바이패스에는 적용되지 않습니다.",
   denoise: "Noise removal (DeepFilterNet)",

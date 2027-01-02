@@ -209,6 +209,7 @@ unsafe extern "C" {
         out_sample_rate: i32,
     ) -> i32;
     pub fn rvcn_stream_set_pitch_shift(s: *mut rvcn_stream, semitones: f32) -> i32;
+    pub fn rvcn_stream_set_smoothing(s: *mut rvcn_stream, amount: f32) -> i32;
     pub fn rvcn_stream_set_speaker_id(s: *mut rvcn_stream, speaker_id: i32) -> i32;
     pub fn rvcn_stream_get_times(s: *const rvcn_stream, t: *mut rvcn_times) -> i32;
     pub fn rvcn_stream_set_index(s: *mut rvcn_stream, index_ratio: f32, protect: f32) -> i32;
@@ -246,6 +247,7 @@ unsafe extern "C" {
         weights_size: usize,
         openvino_dir: *const c_char,
         cache_dir: *const c_char,
+        cpu_threads: i32,
         tensors: *mut rvcn_npu_tensor,
         count: i32,
         net: *mut *mut rvcn_npu_net,

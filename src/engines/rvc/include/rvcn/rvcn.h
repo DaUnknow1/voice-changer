@@ -303,6 +303,8 @@ RVCN_API int rvcn_stream_reset(rvcn_stream* s);
 RVCN_API int rvcn_stream_set_sample_rates(rvcn_stream* s, int32_t in_sample_rate, int32_t out_sample_rate);
 /* Effective from the next chunk. */
 RVCN_API int rvcn_stream_set_pitch_shift(rvcn_stream* s, float semitones);
+/* Smooths the estimated pitch before the voice is made from it: 0 (off, the state after create) .. 1.  Live. */
+RVCN_API int rvcn_stream_set_smoothing(rvcn_stream* s, float amount);
 RVCN_API int rvcn_stream_set_speaker_id(rvcn_stream* s, int32_t speaker_id);
 /* index_ratio (0..1) and protect (0..0.5) from the next chunk.  Without an index: accepted, no effect. */
 RVCN_API int rvcn_stream_set_index(rvcn_stream* s, float index_ratio, float protect);
@@ -412,7 +414,8 @@ RVCN_API int rvcn_backend_devices(int32_t backend, rvcn_device_info* out, int32_
  * openvino_dir; `reason`).  openvino_dir as in rvcn_stream_config.  The first call loads OpenVINO (up to a second or so). */
 RVCN_API int rvcn_npu_status(const char* openvino_dir, char* name, size_t name_size, char* reason, size_t reason_size);
 
-/* A network of the application (not of a voice, e.g. its noise removal) on the NPU.  `xml` and `weights`: the network as
+/* A network of the application (not of a voice, e.g. its noise removal) on the NPU, or on the CPU with OpenVINO
+ * (cpu_threads > 0: this many threads; it needs no NPU and keeps nothing in cache_dir).  `xml` and `weights`: the network as
  * OpenVINO IR, copied.  `tensors`: all its inputs and outputs by name, float32, with the size they get; create sets
  * `data` to the memory of each one, valid until destroy (inputs start as zeros).  run computes the outputs from the
  * inputs and waits; nothing is kept between calls.  openvino_dir as in rvcn_stream_config; cache_dir (may be NULL) as
@@ -426,7 +429,8 @@ typedef struct rvcn_npu_tensor {
 } rvcn_npu_tensor;
 typedef struct rvcn_npu_net rvcn_npu_net;
 RVCN_API int rvcn_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir,
-                                 const char* cache_dir, rvcn_npu_tensor* tensors, int32_t count, rvcn_npu_net** net);
+                                 const char* cache_dir, int32_t cpu_threads, rvcn_npu_tensor* tensors, int32_t count,
+                                 rvcn_npu_net** net);
 RVCN_API int rvcn_npu_net_run(rvcn_npu_net* net);
 RVCN_API void rvcn_npu_net_destroy(rvcn_npu_net* net);
 

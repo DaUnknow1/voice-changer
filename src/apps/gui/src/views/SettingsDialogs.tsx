@@ -162,6 +162,66 @@ function NoiseSection() {
   );
 }
 
+/** 歌声の分離: 伴奏つきの曲を入力するとき、歌声だけを変換する。入力がサーバのデバイスでもブラウザでも効く。 */
+function SeparationSection() {
+  const t = useT();
+  const g = useStore((s) => s.settings?.global);
+  const running = useStore((s) => (s.status?.state === "running" ? s.status.separation : undefined));
+  const [open, setOpen] = useState(() => g?.separate === true);
+  if (!g || g.separate === undefined) return null;
+  return (
+    <details
+      className="section"
+      open={open}
+      data-testid="separation-section"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>{t("separation")}</summary>
+      <div className="stack tight">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={g.separate}
+            data-testid="separate"
+            onChange={(e) => void actions.patch({ separate: e.target.checked })}
+          />
+          <span>{t("separate")}</span>
+          {g.separate && running?.device ? (
+            <span className="pill" data-testid="separate-running">
+              {running.device.toUpperCase()}
+            </span>
+          ) : null}
+        </label>
+        <span className="muted small">{t("separateHelp")}</span>
+        {g.separate ? (
+          <>
+            <Rows>
+              <Slider
+                label={t("musicLevel")}
+                note={t("musicLevelHelp")}
+                value={Math.round((g.music_level ?? 1) * 100)}
+                min={0}
+                max={200}
+                step={5}
+                testId="music-level"
+                onChange={(v) => void actions.patch({ music_level: v / 100 })}
+              />
+            </Rows>
+            <NpuField
+              label={t("separateDevice")}
+              help={t("separateDeviceHelp")}
+              other={["cpu", "CPU"]}
+              npuSelected={g.separate_device === "npu"}
+              testId="separate-device"
+              onChange={(npu) => void actions.patch({ separate_device: npu ? "npu" : "cpu" })}
+            />
+          </>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 export function bytes(n: number): string {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(2)} GB`;
   return `${(n / (1 << 20)).toFixed(0)} MB`;
@@ -388,6 +448,7 @@ export function AudioDialog(props: { onClose: () => void }) {
           </div>
         </>
       )}
+      <SeparationSection />
       <NoiseSection />
     </Dialog>
   );

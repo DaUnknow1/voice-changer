@@ -115,6 +115,7 @@ class HsvcDml {
     for (size_t c = 0; c < 768; ++c)
       for (size_t k = 0; k < size_t(hubert_frames); ++k) feats_[k * 768 + c] = raw_[c * width + k * every];
     if (mixer.index) mixer.set_voicing(f0_.data(), f0_frames, opt.f0_mode == F0Mode::Rolling ? opt.block_samples / 160 : 0, fresh_);
+    Pipeline::smooth_f0(f0_.data(), f0_frames, opt.smoothing);
     voice_->set_pitch(f0_.data(), conf_.data(), f0_frames, fresh_);
     const double t1 = qpc_ms();
     if (mixer.active()) voice_->mix_index(mixer, feats_.data(), hubert_frames);

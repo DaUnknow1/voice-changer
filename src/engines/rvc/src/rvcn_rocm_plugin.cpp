@@ -129,6 +129,10 @@ int m_set_pitch(void* self, float st) {
   static_cast<Instance*>(self)->sp->opt.pitch = st;
   return RVCN_OK;
 }
+int m_set_smoothing(void* self, float amount) {
+  static_cast<Instance*>(self)->sp->opt.smoothing = amount;
+  return RVCN_OK;
+}
 int m_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
   if (sid == static_cast<Instance*>(self)->sp->opt.speaker) return RVCN_OK;
   std::snprintf(err, errn, "rocm backend: the speaker is part of the graph; create a new stream to change it");
@@ -265,6 +269,7 @@ __attribute__((visibility("default"))) int rvcn_rocm_create(const rvcn_backend_p
     out->process_window = m_process;
     out->reset = m_reset;
     out->set_pitch = m_set_pitch;
+    out->set_smoothing = m_set_smoothing;
     out->set_speaker = m_set_speaker;
     out->destroy = m_destroy;
     out->self = b.release();

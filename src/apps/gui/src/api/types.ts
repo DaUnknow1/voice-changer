@@ -24,6 +24,8 @@ export interface ModelSettings {
   speaker_id: number;
   /** 0〜0.5 (0.5 = 無効)。 */
   protect: number;
+  /** 推定した音高をなめらかにする強さ (0〜1。0 = なし)。古いサーバには無い。 */
+  pitch_smoothing?: number;
   /** この声のふだんの高さ (Hz。0: 分からない)。古いサーバには無い。 */
   voice_pitch_hz?: number;
 }
@@ -63,6 +65,10 @@ export interface GlobalSettings {
   monitor_gain_db?: number;
   max_backlog_sec: number;
   passthrough: boolean;
+  /** 歌声の分離 (歌声だけを変換し、伴奏を music_level (0〜2) で混ぜ直す)。古いサーバには無い。 */
+  separate?: boolean;
+  separate_device?: "cpu" | "npu";
+  music_level?: number;
   /** ノイズ対策 (ここから level_match_rate まで)。古いサーバには無い。 */
   noise_control?: boolean;
   denoise?: boolean;
@@ -261,6 +267,8 @@ export interface Status {
   output_level_db: number;
   /** ノイズ対策の状態。古いサーバには無い。 */
   noise?: NoiseStatus;
+  /** 歌声の分離の処理時間、加わる遅れ (ms)、動いている場所 (無効なら 0 と空)。古いサーバには無い。 */
+  separation?: { ms: number; delay_ms: number; device: "" | "cpu" | "npu" };
   /** 話している人の声の高さ (Hz。声がまだ足りなければ null)。古いサーバには無い。 */
   input_pitch?: { hz: number | null; voiced_sec: number };
   ws: WsClientStatus | null;

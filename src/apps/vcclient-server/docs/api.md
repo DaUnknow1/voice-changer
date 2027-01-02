@@ -166,6 +166,7 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `context_sec` | 0.40 | 0〜10.00 | rebuild |
 | `speaker_id` | 0 | 0〜話者数−1 | CPU: immediate / GPU: rebuild |
 | `protect` | 0.5 | 0〜0.5 (0.5 = 無効)。無声部の保護。index 検索が効いていて F0 ありのモデルのときだけ効く | immediate |
+| `pitch_smoothing` | 0 | 0〜1。推定した音高をなめらかにする強さ (0 = なし)。声のある区間ごとに、5 フレーム (50 ms) の中央値と 9 フレームの重みつき平均を取った値へ、この割合だけ寄せる。音高の震えと、1〜2 フレームだけの誤りが減る。F0 なしのモデルでは効果なし | immediate |
 | `voice_pitch_hz` | 0 | 0 (分からない) か 40〜1000。この声のふだんの高さ (Hz)。変換には使わず、画面が `status.input_pitch` と合わせて `pitch_shift` を求めるのに使う (`12 × log2(voice_pitch_hz / hz)` を丸めた値) | immediate |
 
 #### index 検索と protect
@@ -205,6 +206,9 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `monitor_gain_db` | 0 | −60〜24。モニタ出力の音量 (出力ゲインとは独立) | immediate |
 | `max_backlog_sec` | 0.40 | 0.05〜10.00。入力の滞留がこれを超えたら古い入力を捨てる | immediate |
 | `passthrough` | false | 変換せず素通し | immediate |
+| `separate` | false | 歌声の分離 (下記): 入力を歌声と伴奏に分け、歌声だけを変換する | immediate |
+| `separate_device` | "cpu" | "cpu" / "npu"。分離を動かす場所。どちらも OpenVINO を使う (Windows だけ)。使えないときの動作は `denoise_device` と同じ | immediate |
+| `music_level` | 1 | 0〜2。分けた伴奏を、変換した声に混ぜ直す音量 (0 = 混ぜない、1 = 元のまま) | immediate |
 | `noise_control` | true | ノイズ対策の全体の切り替え (下記)。false なら、下の 10 項目はどれも働かない | immediate |
 | `denoise` | false | ノイズ除去 (DeepFilterNet3): 変換の前の入力から、声以外の音を取り除く。遅延が約 30 ms 増え、入力 1 秒あたり CPU 1 コアを 0.15 秒ほど使う | immediate |
 | `denoise_limit_db` | 24 | 1〜100。ノイズ除去で下げる量の上限 (dB)。100 では上限なし (大きいほど、騒がしいときに小さい声まで消えやすい) | immediate |
@@ -240,6 +244,12 @@ GPU の一覧を出さないバックエンド (`directml` 以外) では、名�
 - モデルを NPU 向けにコンパイルするので、最初の開始には時間がかかる。結果は GPU キャッシュ (下記) に置いて、次から使い回す。
   コンパイルは、推論窓の長さ (`chunk_sec` + `context_sec` + `crossfade_sec` + `sola_sec`) ごとに要る。
 - 実際にどこで動いているかは `status.engine.feature_device` で分かる。
+
+**歌声の分離 (`separate`)**: 伴奏つきの曲を入力するときに使う。変換のモデルは声だけの入力を前提にしているので、伴奏が混ざっていると
+音高の推定を誤り、声がかすれる。入力ゲインの後、ノイズ除去の前で、入力を歌声と伴奏に分ける (Spleeter 2stems。足すと元の入力に戻る)。
+歌声だけをノイズ除去と変換に渡し、伴奏は、それらが声を遅らせる分だけ待たせて、変換した声に `music_level` 倍で足す (モニタと出力ゲインの
+前)。遅延が約 0.63 秒増える (`status.separation.delay_ms`)。計算は 0.37 秒分ずつまとめて行い、1 回に CPU で 30〜50 ms ほどかかる (その
+ブロックの `proc_ms` に含まれる)。`pitch_shift` が 0 と ±12 以外では、声と伴奏の調が合わない。素通し (`passthrough`) には効かない。
 
 **ノイズ対策 (`noise_control`)**: 入力に混ざったノイズが、声として変換されるのを抑える。全体の切り替え (`noise_control`) と、
 4 つの処理それぞれの切り替え (`denoise` / `noise_filter` / `noise_gate` / `level_match`) があり、両方が true の処理だけが働く。既定は
@@ -533,6 +543,7 @@ TensorRT ならキャッシュの有無) での前回の実績 (`<data-dir>/buil
            "input_queue_ms", "output_queue_ms", "device_in_delay_ms", "device_out_delay_ms"},
   "input_level_db": -6.0, "output_level_db": -4.5,
   "noise": {"gate_closed": bool, "gated_blocks", "level_db", "gain_db", "denoise_ms", "denoise_delay_ms", "denoise_device"},
+  "separation": {"ms", "delay_ms", "device": "" | "cpu" | "npu"},
   "input_pitch": {"hz": 121.3 | null, "voiced_sec": 5.0},
   "ws": {"session", "in_sample_rate", "out_sample_rate", "queued_ms", "dropped_ms", "blocks_sent"} | null,
   "last_error": "<最後のエラー>" | null,
@@ -551,8 +562,10 @@ TensorRT ならキャッシュの有無) での前回の実績 (`<data-dir>/buil
 (dBFS。入力ゲインとフィルタの後で、10 ms ごとの RMS の最大。無音は −120。ノイズ対策が無効でも測る)、`gain_db` = 音量調整が
 掛けているゲイン。変換していない間 (停止中、素通し) は、初期値 (`false`、0、−120、0)。
 
+`separation` は、歌声の分離の直近のブロックの状態: かかった時間、加わる遅れ (ms)、動いている場所。無効なら 0 と空。
+
 `input_pitch` は、話している人の声の高さ: `hz` = 最近の、声のある 5 秒分 (話す時間では 15 秒ほど) の中央値 (Hz。1.5 秒分たまるまで
-null)、`voiced_sec` = 使った長さ。入力ゲインとノイズ除去の後で測る。素通しでも測る。止めても最後の値が残り、始めると測り直す。
+null)、`voiced_sec` = 使った長さ。入力ゲイン、歌声の分離、ノイズ除去の後で測る。素通しでも測る。止めても最後の値が残り、始めると測り直す。
 
 `input_exclusive` / `output_exclusive` は、その向きを排他モードで開いているときの構成 (共有モードや、開いていない間は null):
 `{"sample_rate", "channels", "format": "f32" | "i24 (32-bit container)" | "i24" | "i16" | "i32", "period_ms": <周期>,

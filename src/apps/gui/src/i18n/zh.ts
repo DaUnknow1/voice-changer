@@ -355,6 +355,19 @@ export const zh: Dict = {
   liteMode2FileMissing: "无法使用轻量模式 2:找不到用 --causal-hubert 指定的因果 HuBERT 文件。",
   liteMode2Gpu: "在 {backend} 后端上,轻量模式 2 的行为与轻量模式 1 相同 (轻量模式 2 仅用于 CPU 后端)。",
   liteMode2Model: "此模型使用 ContentVec 以外的特征提取模型训练,因此轻量模式 2 的行为与轻量模式 1 相同。",
+  separation: "Vocal separation (for songs)",
+  separate: "Convert only the singing",
+  separateHelp:
+    "Takes the singing out of the music before the conversion, so that whole songs do not sound raspy. Adds about 0.6 seconds of delay. Leave it off when you speak into a microphone.",
+  separateDevice: "Run the separation on",
+  separateDeviceHelp:
+    "The NPU takes this work off the processor. The first time it is silent for several seconds while the model is compiled for the NPU.",
+  musicLevel: "Music volume (%)",
+  musicLevelHelp:
+    "How loud the music is mixed back in behind the converted voice. 0 sends only the voice. With a pitch shift other than 0, 12 or -12 the voice is out of tune with the music.",
+  pitchSmoothing: "Voice smoothing (%)",
+  pitchSmoothingHelp:
+    "Evens out trembling and sudden jumps of the pitch, which make a voice sound robotic. Turn it down if fast notes sound blurred.",
   noiseControl: "噪声处理",
   noiseControlHelp: "抑制输入中的噪声被当作人声转换。对直通无效。",
   denoise: "Noise removal (DeepFilterNet)",

@@ -27,6 +27,7 @@ pub mod resample;
 pub mod reset;
 mod ring;
 pub mod samples;
+pub mod separate;
 pub mod service;
 pub mod settings;
 pub mod shared;

@@ -2113,6 +2113,7 @@ dependencies = [
  "deep_filter",
  "libc",
  "ndarray",
+ "realfft",
  "rvcn",
  "serde",
  "serde_json",

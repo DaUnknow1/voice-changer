@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define RVCN_BACKEND_IFACE_VERSION 5
+#define RVCN_BACKEND_IFACE_VERSION 6
 
 typedef struct rvcn_backend_params {
   uint32_t struct_size;
@@ -69,6 +69,8 @@ typedef struct rvcn_backend_instance {
   int (*set_pitch)(void* self, float semitones);
   int (*set_speaker)(void* self, int32_t speaker, char* err, size_t errn);
   void (*destroy)(void* self);
+  /* amount: 0 (off) .. 1; takes effect with the next process_window.  NULL: not supported. */
+  int (*set_smoothing)(void* self, float amount);
 } rvcn_backend_instance;
 
 /* Returns RVCN_OK or a negative RVCN_ERR_* code; on failure `err` holds the message. */

@@ -233,6 +233,10 @@ int d_set_pitch(void* self, float st) {
   static_cast<DirectmlBackend*>(self)->sp->opt.pitch = st;
   return RVCN_OK;
 }
+int d_set_smoothing(void* self, float amount) {
+  static_cast<DirectmlBackend*>(self)->sp->opt.smoothing = amount;
+  return RVCN_OK;
+}
 int d_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
   if (sid == static_cast<DirectmlBackend*>(self)->sp->opt.speaker) return RVCN_OK;
   std::snprintf(err, errn, "directml backend: the speaker is part of the compiled graph; create a new stream to change it");
@@ -289,6 +293,10 @@ int h_skip(void* self, const float* window, double* times, char*, size_t) {
 }
 int h_set_pitch(void* self, float st) {
   static_cast<HsvcBackend*>(self)->run->opt.pitch = st;
+  return RVCN_OK;
+}
+int h_set_smoothing(void* self, float amount) {
+  static_cast<HsvcBackend*>(self)->run->opt.smoothing = amount;
   return RVCN_OK;
 }
 int h_set_speaker(void* self, int32_t sid, char* err, size_t errn) {
@@ -397,6 +405,7 @@ int create_hsvc(const rvcn_backend_params* p, const std::string* openvino_dir, r
   out->resume = h_resume;
   out->skip_window = h_skip;
   out->set_pitch = h_set_pitch;
+  out->set_smoothing = h_set_smoothing;
   out->set_speaker = h_set_speaker;
   out->set_index = h_set_index;
   out->destroy = h_destroy;
@@ -556,6 +565,7 @@ int create(const rvcn_backend_params* p, const std::string* openvino_dir, rvcn_b
     out->process_window = d_process;
     out->reset = d_reset;
     out->set_pitch = d_set_pitch;
+    out->set_smoothing = d_set_smoothing;
     out->set_speaker = d_set_speaker;
     out->destroy = d_destroy;
     out->self = b.release();
@@ -603,13 +613,14 @@ extern "C" int rvcn_directml_npu_status(const char* openvino_dir, std::string& n
 
 // The networks of the application on the NPU (rvcn_npu_net_*).  These throw; rvcn_stream.cpp turns that into error codes.
 void* rvcn_directml_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir,
-                                   const char* cache_dir, rvcn_npu_tensor* tensors, int32_t count) {
+                                   const char* cache_dir, int32_t cpu_threads, rvcn_npu_tensor* tensors, int32_t count) {
   const std::string dir = openvino_dir ? openvino_dir : "";
-  const ov::NpuStatus status = ov::npu_status(dir);
+  const std::string device = cpu_threads > 0 ? "CPU" : ov::feature_device();
+  const ov::NpuStatus status = ov::npu_status(dir, device);
   if (!status.available) throw std::runtime_error(status.reason);
   std::vector<ov::NetOv::Tensor> t;
   for (int32_t i = 0; i < count; ++i) t.push_back({tensors[i].name, {tensors[i].dims, tensors[i].dims + tensors[i].rank}, tensors[i].is_input != 0});
-  auto net = std::make_unique<ov::NetOv>(ov::Runtime::load(dir), xml, xml_size, weights, weights_size, std::move(t), openvino_cache(cache_dir));
+  auto net = std::make_unique<ov::NetOv>(ov::Runtime::load(dir), xml, xml_size, weights, weights_size, std::move(t), device, cpu_threads, cpu_threads > 0 ? std::string() : openvino_cache(cache_dir));
   for (int32_t i = 0; i < count; ++i) tensors[i].data = net->tensors[size_t(i)].data;
   return net.release();
 }

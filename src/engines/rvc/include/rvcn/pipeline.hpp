@@ -33,6 +33,9 @@
 //
 // Everything is allocated at construction; process_*() performs no dynamic allocation.
 #pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <fstream>
 #include <memory>
 #include "astraf0.hpp"
@@ -56,6 +59,7 @@ struct PipelineOptions {
   F0Mode f0_mode = F0Mode::Rolling;
   int speaker = 0;
   double pitch = 0.0;         // semitones
+  double smoothing = 0.0;     // 0..1, see Pipeline::smooth_f0
   bool half_hubert = true, half_rmvpe = true, half_synth = false;  // fp16 weight storage per stage
   bool causal_hubert = false;  // hubert_path is a causal HuBERT file (see the head of this file)
   uint64_t seed = 0x243F6A8885A308D3ull;
@@ -255,6 +259,7 @@ class Pipeline {
   const double* last_f0_raw() const { return f0_; }
 
   void set_pitch(double semitones) { opt.pitch = semitones; }
+  void set_smoothing(double amount) { opt.smoothing = amount; }
   void set_speaker(int sid) {
     if (voice_) voice_->set_speaker(sid);
     else synth_->set_speaker(sid);
@@ -303,7 +308,49 @@ class Pipeline {
 
   // Official get_f0_rmvpe post-processing + get_f0_post (coarse pitch), in the same precision:
   // interpolation and shift in fp64, mel quantisation in fp32.  f (Hz, 0 = unvoiced) is modified in place.
-  static void post_f0(double* f, int n, double pitch_semitones, int32_t* pitch_out, float* pitchf_out) {
+  static constexpr int kSmoothReach = 4;  // frames on each side
+  static std::array<float, 2 * kSmoothReach + 1> smooth_kernel() {  // Hann, sum 1
+    std::array<float, 2 * kSmoothReach + 1> w{};
+    for (size_t k = 0; k < w.size(); ++k) w[k] = float((0.5 - 0.5 * std::cos(2.0 * M_PI * double(k + 1) / double(w.size() + 1))) / (0.5 * double(w.size() + 1)));
+    return w;
+  }
+
+  // Takes single wrong values and trembling out of an F0 track: every run of voiced frames (f > 0) goes through a median
+  // of 5 frames and a weighted mean of 2 * kSmoothReach + 1 frames of log F0, with the end values held.  `amount` (0..1)
+  // of the estimate is replaced by the result; 0 changes nothing.  Notes and vibrato (up to about 7 Hz) survive.
+  // dml::F0Graph::smooth is the same for a track without gaps.
+  static void smooth_f0(double* f, int n, double amount) {
+    if (!(amount > 0.0)) return;
+    const auto w = smooth_kernel();
+    std::vector<double> l, m;
+    for (int a = 0; a < n;) {
+      if (!(f[a] > 0.0)) {
+        ++a;
+        continue;
+      }
+      int b = a;
+      while (b < n && f[b] > 0.0) ++b;
+      const int len = b - a;
+      auto held = [len](const std::vector<double>& v, int i) { return v[size_t(std::clamp(i, 0, len - 1))]; };
+      l.resize(size_t(len));
+      m.resize(size_t(len));
+      for (int i = 0; i < len; ++i) l[size_t(i)] = std::log(f[a + i]);
+      for (int i = 0; i < len; ++i) {
+        double v[5];
+        for (int k = 0; k < 5; ++k) v[k] = held(l, i + k - 2);
+        std::nth_element(v, v + 2, v + 5);
+        m[size_t(i)] = v[2];
+      }
+      for (int i = 0; i < len; ++i) {
+        double s = 0;
+        for (int k = 0; k < int(w.size()); ++k) s += double(w[size_t(k)]) * held(m, i + k - kSmoothReach);
+        f[a + i] += amount * (std::exp(s) - f[a + i]);
+      }
+      a = b;
+    }
+  }
+
+  static void post_f0(double* f, int n, double pitch_semitones, int32_t* pitch_out, float* pitchf_out, double smoothing = 0.0) {
     // np.interp over the unvoiced indices (edge values held outside the voiced range)
     int prev = -1;
     for (int i = 0; i < n; ++i) {
@@ -318,6 +365,7 @@ class Pipeline {
     }
     if (prev >= 0)
       for (int j = prev + 1; j < n; ++j) f[j] = f[prev];
+    smooth_f0(f, n, smoothing);
     const double shift = std::pow(2.0, pitch_semitones / 12.0);
     const float mel_min = float(1127.0 * std::log(1.0 + 50.0 / 700.0));
     const float mel_rng = float(1127.0 * std::log(1.0 + 1100.0 / 700.0) - 1127.0 * std::log(1.0 + 50.0 / 700.0));
@@ -425,6 +473,7 @@ class Pipeline {
       for (int t = 0; t < f0_frames; ++t) conf_[t] = *std::max_element(rmvpe_->salience(t), rmvpe_->salience(t) + Rmvpe::kBins);
     }
     if (mixer.index) mixer.set_voicing(f0_, f0_frames, opt.f0_mode == F0Mode::Rolling ? opt.block_samples / 160 : 0, f0_new_);
+    smooth_f0(f0_, f0_frames, opt.smoothing);
     voice_->set_pitch(f0_, conf_, f0_frames, f0_new_);
     const double t2 = now_ms();
     const float* feats = hubert_->output();
@@ -448,7 +497,7 @@ class Pipeline {
     if (causal_->samples() == 0) causal_->feed(window, W);
     else causal_->feed(window + (W - B), B);
   }
-  void post_f0() { post_f0(f0_, f0_frames, opt.pitch, pitch_, pitchf_); }
+  void post_f0() { post_f0(f0_, f0_frames, opt.pitch, pitch_, pitchf_, opt.smoothing); }
   NormalRng rng_;
   void rng_seed(uint64_t seed) { rng_.seed(seed); }
   void fill_normal(float* p, size_t n) { rng_.fill(p, n); }

@@ -12,7 +12,7 @@ use df::{
     tract::{DfParams, DfTract, RuntimeParams},
 };
 use ndarray::{ArrayView2, ArrayViewMut2};
-use rvcn::NpuNet;
+use rvcn::{NetDevice, NpuNet};
 use std::{path::Path, time::Instant};
 
 const NPU_XML: &str = include_str!("../assets/denoise.xml");
@@ -372,6 +372,7 @@ impl OnNpu {
                 ("lsnr", &[1, t, 1]),
                 ("state_out", &GRU),
             ],
+            NetDevice::Npu,
             Some(cache_dir),
         )
         .map_err(|e| format!("NPU: {}", e.message()))?;
@@ -435,7 +436,7 @@ fn removed_match(noisy: &[f32], a: &[f32], b: &[f32], delay: usize) -> f32 {
 }
 
 /// 比べるときに使う音: 声に似た音 (高さの動く、区切れのある母音) と雑音。途中に無音がある。
-fn test_sound(n: usize, rate: f32) -> Vec<f32> {
+pub(crate) fn test_sound(n: usize, rate: f32) -> Vec<f32> {
     use std::f32::consts::TAU;
     let (mut phase, mut seed) = (0f32, 1u32);
     (0..n)

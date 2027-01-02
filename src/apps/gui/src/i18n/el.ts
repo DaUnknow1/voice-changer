@@ -390,6 +390,19 @@ export const el: Dict = {
     "Με το backend {backend}, η ελαφριά λειτουργία 2 λειτουργεί όπως η ελαφριά λειτουργία 1 (προορίζεται για το backend CPU).",
   liteMode2Model:
     "Αυτό το μοντέλο εκπαιδεύτηκε με μοντέλο εξαγωγής χαρακτηριστικών διαφορετικό από το ContentVec, οπότε η ελαφριά λειτουργία 2 λειτουργεί όπως η ελαφριά λειτουργία 1.",
+  separation: "Vocal separation (for songs)",
+  separate: "Convert only the singing",
+  separateHelp:
+    "Takes the singing out of the music before the conversion, so that whole songs do not sound raspy. Adds about 0.6 seconds of delay. Leave it off when you speak into a microphone.",
+  separateDevice: "Run the separation on",
+  separateDeviceHelp:
+    "The NPU takes this work off the processor. The first time it is silent for several seconds while the model is compiled for the NPU.",
+  musicLevel: "Music volume (%)",
+  musicLevelHelp:
+    "How loud the music is mixed back in behind the converted voice. 0 sends only the voice. With a pitch shift other than 0, 12 or -12 the voice is out of tune with the music.",
+  pitchSmoothing: "Voice smoothing (%)",
+  pitchSmoothingHelp:
+    "Evens out trembling and sudden jumps of the pitch, which make a voice sound robotic. Turn it down if fast notes sound blurred.",
   noiseControl: "Έλεγχος θορύβου",
   noiseControlHelp:
     "Εμποδίζει τον θόρυβο της εισόδου να μετατρέπεται σαν φωνή. Δεν επηρεάζει τη διέλευση χωρίς μετατροπή.",

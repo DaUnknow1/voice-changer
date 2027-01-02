@@ -265,7 +265,7 @@ struct NpuStatus {
 };
 
 // Never throws.  Loads the runtime and the device plugin (some 100 ms the first time).
-inline NpuStatus npu_status(const std::string& dir) {
+inline NpuStatus npu_status(const std::string& dir, const std::string& dev = feature_device()) {
   NpuStatus s;
   try {
     const std::wstring folder = runtime_folder(dir);
@@ -275,7 +275,6 @@ inline NpuStatus npu_status(const std::string& dir) {
       return s;
     }
     const auto rt = Runtime::load(dir);
-    const std::string dev = feature_device();
     // Without the driver the device list is simply empty; with an old one the plugin may throw instead.
     std::string why;
     try {
