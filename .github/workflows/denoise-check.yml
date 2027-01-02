@@ -1,4 +1,4 @@
-# Temporary: lock files, tests and GUI checks for the noise removal.  Removed afterwards.
+# Temporary: tests and GUI checks for the noise removal.  Removed afterwards.
 name: denoise-check
 on:
   push:
@@ -8,33 +8,21 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: format, run: "(cd src/apps/server-core && cargo fmt --check) && cd src/crates/rvcn && cargo fmt --check" }
+          - { name: server-core, run: "cd src/apps/server-core && cargo test --no-fail-fast" }
+          - { name: vcclient-server, run: "cd src/apps/vcclient-server && cargo test --no-fail-fast" }
+          - { name: rvcn, run: "cd src/crates/rvcn && cargo test --no-fail-fast" }
+          - { name: clippy, run: "cd src/apps/server-core && cargo clippy --all-targets -- -D warnings" }
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-18 pkg-config libasound2-dev
       - run: rustup toolchain install 1.96.1 --profile minimal -c rustfmt -c clippy && rustup default 1.96.1
-      - name: format
-        run: (cd src/apps/server-core && cargo fmt); (cd src/crates/rvcn && cargo fmt); git diff --exit-code -- src
-      - name: lock files
-        if: ${{ !cancelled() }}
-        run: for d in server-core vcclient-server; do (cd src/apps/$d && cargo metadata --format-version 1 > /dev/null); done; git diff --stat
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: locks
-          path: |
-            src/apps/server-core/Cargo.lock
-            src/apps/server-core/src
-            src/apps/vcclient-server/Cargo.lock
-            src/crates/rvcn/src
-      - name: noise removal (release)
-        if: ${{ !cancelled() }}
-        run: cd src/apps/server-core && cargo test --release --lib denoise
-      - name: tests
-        if: ${{ !cancelled() }}
-        run: for d in server-core vcclient-server; do (cd src/apps/$d && cargo test --no-fail-fast) || bad=1; done; [ -z "$bad" ]
-      - name: clippy
-        if: ${{ !cancelled() }}
-        run: cd src/apps/server-core && cargo clippy --all-targets 2>&1 | grep -B6 -A14 -E 'denoise|crates/rvcn|service.rs' || true
+      - run: ${{ matrix.run }}
   gui:
     runs-on: ubuntu-24.04
     steps:
@@ -43,16 +31,4 @@ jobs:
         with: { version: 10.28.1 }
       - uses: actions/setup-node@v7
         with: { node-version: "24" }
-      - run: cd src/apps/gui && pnpm install --frozen-lockfile
-      - run: cd src/apps/gui && pnpm typecheck
-      - run: cd src/apps/gui && pnpm lint
-        if: ${{ !cancelled() }}
-      - run: cd src/apps/gui && pnpm format:check
-        if: ${{ !cancelled() }}
-      - run: cd src/apps/gui && pnpm exec prettier --write src
-        if: ${{ !cancelled() }}
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: gui
-          path: src/apps/gui/src
+      - run: cd src/apps/gui && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm format:check
