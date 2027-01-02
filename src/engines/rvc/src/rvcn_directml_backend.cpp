@@ -40,6 +40,7 @@
 #include "rvcn/file_id.hpp"
 #include "rvcn/hubert.hpp"
 #include "rvcn/ov/hubert_ov.hpp"
+#include "rvcn/ov/net_ov.hpp"
 #include "rvcn/rvcn.h"
 
 namespace {
@@ -163,6 +164,15 @@ double compare_with_cpu(NpuFeatures& npu, const char* hubert_path, int samples, 
   return sum / T;
 }
 
+// The folder for compiled models: one of its own, as OpenVINO chooses the names of the files.  Empty: compiles every time.
+std::string openvino_cache(const char* cache_dir) {
+  if (!cache_dir || !*cache_dir) return {};
+  const std::string dir = std::string(cache_dir) + "/openvino";
+  std::error_code ec;
+  std::filesystem::create_directories(std::filesystem::path(reinterpret_cast<const char8_t*>(dir.c_str())), ec);
+  return ec ? std::string() : dir;
+}
+
 std::shared_ptr<NpuFeatures> npu_features(const rvcn_backend_params* p, const std::string& openvino_dir) {
   const std::string key = file_fingerprint(p->hubert_path) + "|" + std::to_string(p->window_samples) + "|" + openvino_dir;
   {
@@ -172,14 +182,7 @@ std::shared_ptr<NpuFeatures> npu_features(const rvcn_backend_params* p, const st
   }
   const ov::NpuStatus status = ov::npu_status(openvino_dir);
   if (!status.available) throw std::runtime_error("HuBERT cannot run on the NPU: " + status.reason);
-  // a folder of its own: OpenVINO chooses the names of the files
-  std::string cache;
-  if (p->cache_dir && *p->cache_dir) {
-    cache = std::string(p->cache_dir) + "/openvino";
-    std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(reinterpret_cast<const char8_t*>(cache.c_str())), ec);
-    if (ec) cache.clear();  // compiles every time then
-  }
+  const std::string cache = openvino_cache(p->cache_dir);
   auto f = std::make_shared<NpuFeatures>();
   {
     pth::Limits opaque;
@@ -597,3 +600,18 @@ extern "C" int rvcn_directml_npu_status(const char* openvino_dir, std::string& n
   reason = s.reason;
   return s.available ? 1 : s.packaged ? 0 : RVCN_ERR_UNSUPPORTED;
 }
+
+// The networks of the application on the NPU (rvcn_npu_net_*).  These throw; rvcn_stream.cpp turns that into error codes.
+void* rvcn_directml_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir,
+                                   const char* cache_dir, rvcn_npu_tensor* tensors, int32_t count) {
+  const std::string dir = openvino_dir ? openvino_dir : "";
+  const ov::NpuStatus status = ov::npu_status(dir);
+  if (!status.available) throw std::runtime_error(status.reason);
+  std::vector<ov::NetOv::Tensor> t;
+  for (int32_t i = 0; i < count; ++i) t.push_back({tensors[i].name, {tensors[i].dims, tensors[i].dims + tensors[i].rank}, tensors[i].is_input != 0});
+  auto net = std::make_unique<ov::NetOv>(ov::Runtime::load(dir), xml, xml_size, weights, weights_size, std::move(t), openvino_cache(cache_dir));
+  for (int32_t i = 0; i < count; ++i) tensors[i].data = net->tensors[size_t(i)].data;
+  return net.release();
+}
+void rvcn_directml_npu_net_run(void* net) { static_cast<ov::NetOv*>(net)->run(); }
+void rvcn_directml_npu_net_destroy(void* net) { delete static_cast<ov::NetOv*>(net); }

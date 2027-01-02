@@ -65,6 +65,7 @@ export interface GlobalSettings {
   noise_control?: boolean;
   denoise?: boolean;
   denoise_limit_db?: number;
+  denoise_device?: "cpu" | "npu";
   noise_filter?: boolean;
   highpass_hz?: number;
   lowpass_hz?: number;
@@ -241,6 +242,8 @@ export interface NoiseStatus {
   /** ノイズ除去の処理時間と、加わる遅れ (ms。無効なら 0)。古いサーバには無い。 */
   denoise_ms?: number;
   denoise_delay_ms?: number;
+  /** ノイズ除去が動いている場所 (無効なら空)。古いサーバには無い。 */
+  denoise_device?: "" | "cpu" | "npu";
 }
 
 export interface Status {

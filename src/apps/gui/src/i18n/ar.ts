@@ -364,6 +364,9 @@ export const ar: Dict = {
   denoise: "Noise removal (DeepFilterNet)",
   denoiseHelp:
     "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseDevice: "Run noise removal on",
+  denoiseDeviceHelp:
+    "The NPU takes this work off the processor. The first time, and the first time with a new chunk length, it is silent for several seconds while the model is compiled for the NPU.",
   denoiseLimitDb: "Strength (dB)",
   denoiseLimitHelp:
     "The most that background sound is lowered. 24 is a good start. Higher values can swallow quiet words when it is loud.",

@@ -31,6 +31,8 @@ struct ov_compiled_model;
 struct ov_infer_request;
 struct ov_tensor;
 struct ov_shape { int64_t rank; int64_t* dims; };
+struct ov_dimension { int64_t min, max; };
+struct ov_partial_shape { ov_dimension rank; ov_dimension* dims; };
 struct ov_version { const char* build; const char* description; };
 struct ov_devices { char** devices; size_t size; };
 struct ov_property { const char* key; const void* value; };
@@ -50,6 +52,7 @@ enum ov_type : int { OV_F32 = 4, OV_U8 = 16 };  // ov_element_type_e
   X(int, ov_core_get_property, (const ov_core*, const char*, const char*, char**))                                   \
   X(int, ov_core_read_model_from_memory_buffer, (const ov_core*, const char*, size_t, const ov_tensor*, ov_model**)) \
   X(void, ov_model_free, (ov_model*))                                                                                \
+  X(int, ov_model_reshape, (const ov_model*, const char**, const ov_partial_shape*, size_t))                         \
   X(int, ov_core_compile_model_props,                                                                                \
     (const ov_core*, const ov_model*, const char*, size_t, const ov_property*, ov_compiled_model**))                 \
   X(void, ov_compiled_model_free, (ov_compiled_model*))                                                              \
@@ -57,6 +60,7 @@ enum ov_type : int { OV_F32 = 4, OV_U8 = 16 };  // ov_element_type_e
   X(void, ov_infer_request_free, (ov_infer_request*))                                                                \
   X(int, ov_infer_request_get_input_tensor, (const ov_infer_request*, ov_tensor**))                                  \
   X(int, ov_infer_request_get_output_tensor, (const ov_infer_request*, ov_tensor**))                                 \
+  X(int, ov_infer_request_get_tensor, (const ov_infer_request*, const char*, ov_tensor**))                           \
   X(int, ov_infer_request_start_async, (ov_infer_request*))                                                          \
   X(int, ov_infer_request_wait, (ov_infer_request*))                                                                 \
   X(int, ov_tensor_create, (int, ov_shape, ov_tensor**))                                                             \
@@ -213,6 +217,18 @@ class Runtime {
     Handle<ov_compiled_model> c(ov_compiled_model_free);
     check(ov_core_compile_model_props(core(), model, device.c_str(), p.size(), p.data(), c.out()), ("compiling the model for " + device).c_str());
     return c;
+  }
+  // The same, keeping the result in the folder cache_dir (UTF-8, may be empty: not kept).
+  Handle<ov_compiled_model> compile_cached(const ov_model* model, const std::string& device, const Properties& props, const std::string& cache_dir) const {
+    if (!cache_dir.empty()) {
+      Properties cached = props;
+      cached.emplace_back("CACHE_DIR", cache_dir);
+      try {
+        return compile(model, device, cached);
+      } catch (const std::exception&) {  // damaged or unwritable cache; a real error comes again
+      }
+    }
+    return compile(model, device, props);
   }
 
  private:

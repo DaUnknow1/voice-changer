@@ -2,7 +2,7 @@
 //! 通常は [`crate::Engine`] (コア API) を使う。ここには、コア API ではない窓単位の低レベル API (`rvcn_create` /
 //! `rvcn_process_window` など。計測・検証用) の宣言も含まれる。
 #![allow(non_camel_case_types)]
-use std::ffi::c_char;
+use std::ffi::{c_char, c_void};
 
 pub const RVCN_ABI_VERSION: i32 = 8;
 pub const RVCN_OK: i32 = 0;
@@ -239,6 +239,33 @@ unsafe extern "C" {
         reason: *mut c_char,
         reason_size: usize,
     ) -> i32;
+    pub fn rvcn_npu_net_create(
+        xml: *const c_char,
+        xml_size: usize,
+        weights: *const c_void,
+        weights_size: usize,
+        openvino_dir: *const c_char,
+        cache_dir: *const c_char,
+        tensors: *mut rvcn_npu_tensor,
+        count: i32,
+        net: *mut *mut rvcn_npu_net,
+    ) -> i32;
+    pub fn rvcn_npu_net_run(net: *mut rvcn_npu_net) -> i32;
+    pub fn rvcn_npu_net_destroy(net: *mut rvcn_npu_net);
+}
+
+#[repr(C)]
+pub struct rvcn_npu_tensor {
+    pub name: *const c_char,
+    pub dims: *const i64,
+    pub rank: i32,
+    pub is_input: i32,
+    pub data: *mut f32,
+}
+
+#[repr(C)]
+pub struct rvcn_npu_net {
+    _private: [u8; 0],
 }
 
 #[repr(C)]

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type {
   BackendName,
   F0Estimator,
-  FeatureDevice,
   GpuRuntimeInfo,
   LiteMode,
   Precision,
@@ -58,6 +57,11 @@ function NoiseSection() {
             {t("noiseGateClosed")}
           </span>
         ) : null}
+        {key === "denoise" && on(key) && noise?.denoise_device ? (
+          <span className="pill" data-testid="denoise-running">
+            {noise.denoise_device.toUpperCase()} {(noise.denoise_ms ?? 0).toFixed(1)} ms
+          </span>
+        ) : null}
       </label>
       <span className="muted small">{help}</span>
     </>
@@ -74,18 +78,30 @@ function NoiseSection() {
         <span className="muted small">{t("noiseControlHelp")}</span>
         {g.denoise !== undefined ? check("denoise", t("denoise"), t("denoiseHelp")) : null}
         {on("denoise") ? (
-          <Rows>
-            <Slider
-              label={t("denoiseLimitDb")}
-              note={t("denoiseLimitHelp")}
-              value={g.denoise_limit_db ?? 24}
-              min={6}
-              max={100}
-              step={1}
-              testId="denoise-limit-db"
-              onChange={(v) => void actions.patch({ denoise_limit_db: v })}
-            />
-          </Rows>
+          <>
+            <Rows>
+              <Slider
+                label={t("denoiseLimitDb")}
+                note={t("denoiseLimitHelp")}
+                value={g.denoise_limit_db ?? 24}
+                min={6}
+                max={100}
+                step={1}
+                testId="denoise-limit-db"
+                onChange={(v) => void actions.patch({ denoise_limit_db: v })}
+              />
+            </Rows>
+            {g.denoise_device !== undefined ? (
+              <NpuField
+                label={t("denoiseDevice")}
+                help={t("denoiseDeviceHelp")}
+                other={["cpu", "CPU"]}
+                npuSelected={g.denoise_device === "npu"}
+                testId="denoise-device"
+                onChange={(npu) => void actions.patch({ denoise_device: npu ? "npu" : "cpu" })}
+              />
+            ) : null}
+          </>
         ) : null}
         {check("noise_filter", t("noiseFilter"), t("noiseFilterHelp"))}
         {on("noise_filter") ? (
@@ -644,36 +660,59 @@ function GpuDeviceField() {
   );
 }
 
-/**
- * 音声の分析 (HuBERT) を GPU と NPU のどちらで行うか (directml だけ)。NPU 用のライブラリが配布物に無いときと、古いサーバでは
- * 何も出さない (NPU が選ばれているときだけは、GPU に戻せるように出す)。
- */
+/** 音声の分析 (HuBERT) を GPU と NPU のどちらで行うか (directml だけ)。古いサーバでは何も出さない。 */
 function FeatureDeviceField() {
   const t = useT();
   const g = useStore((s) => s.settings?.global);
+  if (!g || g.backend !== "directml" || g.feature_device === undefined) return null;
+  return (
+    <NpuField
+      label={t("featureDevice")}
+      help={`${t("featureDeviceHelp")} ${t("rebuildNote")}`}
+      other={["backend", "GPU"]}
+      npuSelected={g.feature_device === "npu"}
+      testId="feature-device"
+      onChange={(npu) => void actions.patch({ feature_device: npu ? "npu" : "backend" })}
+    />
+  );
+}
+
+/**
+ * 処理の一部を NPU で行うかどうかの選択。`other` は NPU を使わないときの値と表示。NPU 用のライブラリが配布物に無いときと、
+ * 古いサーバでは何も出さない (NPU が選ばれているときだけは、元に戻せるように出す)。
+ */
+function NpuField(props: {
+  label: string;
+  help: string;
+  other: [string, string];
+  npuSelected: boolean;
+  testId: string;
+  onChange: (npu: boolean) => void;
+}) {
+  const t = useT();
   const npu = useStore((s) => s.info?.npu);
-  if (!g || g.backend !== "directml" || g.feature_device === undefined || !npu) return null;
-  const selected = g.feature_device === "npu";
-  if (!npu.packaged && !selected) return null;
+  const selected = props.npuSelected;
+  if (!npu || (!npu.packaged && !selected)) return null;
   return (
     <label className="field">
-      <span>{t("featureDevice")}</span>
+      <span>{props.label}</span>
       <select
-        value={g.feature_device}
-        data-testid="feature-device"
-        onChange={(e) => void actions.patch({ feature_device: e.target.value as FeatureDevice })}
+        value={selected ? "npu" : props.other[0]}
+        data-testid={props.testId}
+        onChange={(e) => props.onChange(e.target.value === "npu")}
       >
-        <option value="backend">GPU</option>
+        <option value={props.other[0]}>{props.other[1]}</option>
         <option value="npu" disabled={!npu.available}>
           NPU{npu.name ? ` (${npu.name})` : ""}
           {npu.available ? "" : ` (${t("backendUnavailable")})`}
         </option>
       </select>
-      <span className="muted small">
-        {t("featureDeviceHelp")} {t("rebuildNote")}
-      </span>
+      <span className="muted small">{props.help}</span>
       {!npu.available && npu.reason ? (
-        <span className={selected ? "notice small" : "muted small"} data-testid="npu-reason">
+        <span
+          className={selected ? "notice small" : "muted small"}
+          data-testid={`${props.testId}-npu-reason`}
+        >
           {t("backendReason", { name: "NPU", reason: npu.reason })}
         </span>
       ) : null}

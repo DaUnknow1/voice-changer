@@ -204,9 +204,10 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `monitor_gain_db` | 0 | −60〜24。モニタ出力の音量 (出力ゲインとは独立) | immediate |
 | `max_backlog_sec` | 0.40 | 0.05〜10.00。入力の滞留がこれを超えたら古い入力を捨てる | immediate |
 | `passthrough` | false | 変換せず素通し | immediate |
-| `noise_control` | true | ノイズ対策の全体の切り替え (下記)。false なら、下の 9 項目はどれも働かない | immediate |
+| `noise_control` | true | ノイズ対策の全体の切り替え (下記)。false なら、下の 10 項目はどれも働かない | immediate |
 | `denoise` | false | ノイズ除去 (DeepFilterNet3): 変換の前の入力から、声以外の音を取り除く。遅延が約 30 ms 増え、入力 1 秒あたり CPU 1 コアを 0.15 秒ほど使う | immediate |
 | `denoise_limit_db` | 24 | 1〜100。ノイズ除去で下げる量の上限 (dB)。100 では上限なし (大きいほど、騒がしいときに小さい声まで消えやすい) | immediate |
+| `denoise_device` | "cpu" | "cpu" / "npu"。ノイズ除去を動かす場所。"npu" は `info.npu.available` が true のときだけ使える (使えなければ `status.state` が "error" になり、理由が `status.last_error` に入る。黙って CPU には切り替えない)。`backend` によらない。最初に使うときと、`chunk_sec` を初めての長さに変えたときは、コンパイルに数秒かかり、その間は無音 | immediate |
 | `noise_filter` | false | フィルタ: 変換の前の入力に、ハイパスとローパスを掛ける | immediate |
 | `highpass_hz` | 100 | 20〜1000。ハイパスの遮断周波数 (Hz) | immediate |
 | `lowpass_hz` | 8000 | 1000〜8000。ローパスの遮断周波数 (Hz)。8000 ではローパスを掛けない | immediate |
@@ -530,7 +531,7 @@ TensorRT ならキャッシュの有無) での前回の実績 (`<data-dir>/buil
            "monitor_underruns", "monitor_overruns", "monitor_ms_last",
            "input_queue_ms", "output_queue_ms", "device_in_delay_ms", "device_out_delay_ms"},
   "input_level_db": -6.0, "output_level_db": -4.5,
-  "noise": {"gate_closed": bool, "gated_blocks", "level_db", "gain_db"},
+  "noise": {"gate_closed": bool, "gated_blocks", "level_db", "gain_db", "denoise_ms", "denoise_delay_ms", "denoise_device"},
   "ws": {"session", "in_sample_rate", "out_sample_rate", "queued_ms", "dropped_ms", "blocks_sent"} | null,
   "last_error": "<最後のエラー>" | null,
   "process_priority": "normal" | "high", "process_priority_warning": "<変えられなかった理由>" | null,

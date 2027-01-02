@@ -632,6 +632,106 @@ pub fn npu_status() -> NpuStatus {
         .clone()
 }
 
+/// NPU で動かす、声のモデル以外の小さなネットワーク (アプリのノイズ除去など)。Windows だけ。
+/// 入力と出力のメモリを直接読み書きする。呼び出しの間で覚えておくものは無い (要るものは入力と出力に入れておく)。
+pub struct NpuNet {
+    raw: NonNull<sys::rvcn_npu_net>,
+    /// 入力、出力の順 (メモリの場所と要素数)。
+    tensors: Vec<(NonNull<f32>, usize)>,
+    inputs: usize,
+}
+
+impl NpuNet {
+    /// `xml` と `weights`: OpenVINO の IR。`inputs` / `outputs`: 名前と大きさ (float32)。NPU 向けにコンパイルするので、
+    /// 最初は数秒かかる。結果は `cache_dir` に置いて使い回す。入力の初期値は 0。
+    pub fn new(
+        xml: &str,
+        weights: &[u8],
+        inputs: &[(&str, &[i64])],
+        outputs: &[(&str, &[i64])],
+        cache_dir: Option<&Path>,
+    ) -> Result<NpuNet> {
+        let all: Vec<&(&str, &[i64])> = inputs.iter().chain(outputs).collect();
+        let names = all
+            .iter()
+            .map(|(name, _)| CString::new(*name))
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| Error::Argument("a tensor name contains NUL".into()))?;
+        let mut list: Vec<sys::rvcn_npu_tensor> = all
+            .iter()
+            .zip(&names)
+            .enumerate()
+            .map(|(i, ((_, dims), name))| sys::rvcn_npu_tensor {
+                name: name.as_ptr(),
+                dims: dims.as_ptr(),
+                rank: dims.len() as i32,
+                is_input: (i < inputs.len()) as i32,
+                data: std::ptr::null_mut(),
+            })
+            .collect();
+        let cache = cache_dir.map(c_path).transpose()?;
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: ポインタは呼び出しの間だけ参照される (名前、大きさ、IR は写される)。openvino_dir の NULL は既定の場所。
+        check(unsafe {
+            sys::rvcn_npu_net_create(
+                xml.as_ptr().cast(),
+                xml.len(),
+                weights.as_ptr().cast(),
+                weights.len(),
+                std::ptr::null(),
+                cache.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
+                list.as_mut_ptr(),
+                list.len() as i32,
+                &mut raw,
+            )
+        })?;
+        let mut net = NpuNet {
+            raw: NonNull::new(raw)
+                .ok_or_else(|| Error::Load("rvcn_npu_net_create returned NULL".into()))?,
+            tensors: Vec::new(),
+            inputs: inputs.len(),
+        };
+        for (t, (name, dims)) in list.iter().zip(&all) {
+            let data = NonNull::new(t.data)
+                .ok_or_else(|| Error::Load(format!("the tensor {name} has no memory")))?;
+            net.tensors
+                .push((data, dims.iter().product::<i64>() as usize));
+        }
+        Ok(net)
+    }
+
+    /// `i` 番目の入力。
+    pub fn input(&mut self, i: usize) -> &mut [f32] {
+        assert!(i < self.inputs);
+        let (data, len) = self.tensors[i];
+        // SAFETY: raw が持つ、大きさを確かめてあるメモリ。&mut self で排他。
+        unsafe { std::slice::from_raw_parts_mut(data.as_ptr(), len) }
+    }
+
+    /// `i` 番目の出力 (直前の [`NpuNet::run`] の結果)。
+    pub fn output(&self, i: usize) -> &[f32] {
+        let (data, len) = self.tensors[self.inputs + i];
+        // SAFETY: 上と同じ。書き込むのは run (&mut self) だけ。
+        unsafe { std::slice::from_raw_parts(data.as_ptr(), len) }
+    }
+
+    /// 入力から出力を計算する (終わるまで待つ)。
+    pub fn run(&mut self) -> Result<()> {
+        // SAFETY: raw は有効。&mut self で排他。
+        check(unsafe { sys::rvcn_npu_net_run(self.raw.as_ptr()) })
+    }
+}
+
+// SAFETY: 推論の要求とメモリは NpuNet だけが持ち、呼び出しが重ならない限り別スレッドから使える (&mut self で排他)。
+unsafe impl Send for NpuNet {}
+
+impl Drop for NpuNet {
+    fn drop(&mut self) {
+        // SAFETY: raw は有効で、ここでだけ解放する。
+        unsafe { sys::rvcn_npu_net_destroy(self.raw.as_ptr()) }
+    }
+}
+
 /// 声のモデルが学習に使った特徴抽出モデル (HuBERT base の重み)。ネットワークの形はどれも同じで、値だけが違う。
 /// 変換には、声のモデルが指しているものと同じ重みを `hubert` に渡す。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

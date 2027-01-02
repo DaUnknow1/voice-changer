@@ -32,6 +32,10 @@ extern "C" int rvcn_directml_create(const rvcn_backend_params*, rvcn_backend_ins
 extern "C" int rvcn_directml_create_npu(const rvcn_backend_params*, const char* openvino_dir, rvcn_backend_instance*, char*, size_t);
 extern "C" int rvcn_directml_devices(rvcn_device_info* out, int32_t capacity);
 extern "C" int rvcn_directml_npu_status(const char* openvino_dir, std::string& name, std::string& reason);
+void* rvcn_directml_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir,
+                                   const char* cache_dir, rvcn_npu_tensor* tensors, int32_t count);
+void rvcn_directml_npu_net_run(void* net);
+void rvcn_directml_npu_net_destroy(void* net);
 #endif
 #ifdef RVCN_WITH_METAL
 extern "C" int rvcn_metal_create(const rvcn_backend_params*, rvcn_backend_instance*, char*, size_t);
@@ -735,6 +739,49 @@ int rvcn_npu_status(const char* openvino_dir, char* name, size_t name_size, char
     if (reason && reason_size) std::snprintf(reason, reason_size, "%s", why.c_str());
     return r;
   });
+}
+
+int rvcn_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir, const char* cache_dir,
+                        rvcn_npu_tensor* tensors, int32_t count, rvcn_npu_net** net) {
+  bool ok = xml && xml_size && weights && weights_size && tensors && count > 0 && net;
+  for (int32_t i = 0; ok && i < count; ++i) ok = tensors[i].name && tensors[i].dims && tensors[i].rank > 0;
+  if (!ok) {
+    seterr("rvcn_npu_net_create: invalid argument");
+    return RVCN_ERR_ARG;
+  }
+  *net = nullptr;
+  return guard(RVCN_ERR_LOAD, [&] {
+#ifdef RVCN_WITH_DIRECTML
+    *net = static_cast<rvcn_npu_net*>(rvcn_directml_npu_net_create(xml, xml_size, weights, weights_size, openvino_dir, cache_dir, tensors, count));
+    return int(RVCN_OK);
+#else
+    (void)openvino_dir;
+    (void)cache_dir;
+    seterr("the NPU is not supported by this build (Windows builds only)");
+    return int(RVCN_ERR_UNSUPPORTED);
+#endif
+  });
+}
+
+int rvcn_npu_net_run(rvcn_npu_net* net) {
+  if (!net) {
+    seterr("rvcn_npu_net_run: invalid argument");
+    return RVCN_ERR_ARG;
+  }
+  return guard(RVCN_ERR_RUNTIME, [&] {
+#ifdef RVCN_WITH_DIRECTML
+    rvcn_directml_npu_net_run(net);
+#endif
+    return int(RVCN_OK);
+  });
+}
+
+void rvcn_npu_net_destroy(rvcn_npu_net* net) {
+#ifdef RVCN_WITH_DIRECTML
+  rvcn_directml_npu_net_destroy(net);
+#else
+  (void)net;
+#endif
 }
 
 int rvcn_probe_model(const char* synth_path, rvcn_model_info* info) {

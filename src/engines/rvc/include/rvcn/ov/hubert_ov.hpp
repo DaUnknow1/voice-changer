@@ -267,17 +267,7 @@ class HubertOv {
     const Handle<ov_model> model = read_model(*rt_, ck, n_samples, &T_);
     Runtime::Properties props = {{"PERFORMANCE_HINT", "LATENCY"}};
     props.insert(props.end(), extra.begin(), extra.end());
-    if (cache_dir.empty()) {
-      compiled_ = rt_->compile(model.get(), device_, props);
-    } else {
-      Runtime::Properties cached = props;
-      cached.emplace_back("CACHE_DIR", cache_dir);
-      try {
-        compiled_ = rt_->compile(model.get(), device_, cached);
-      } catch (const std::exception&) {  // damaged or unwritable cache; a real error comes again
-        compiled_ = rt_->compile(model.get(), device_, props);
-      }
-    }
+    compiled_ = rt_->compile_cached(model.get(), device_, props, cache_dir);
     rt_->check(rt_->ov_compiled_model_create_infer_request(compiled_.get(), request_.out()), "creating the inference request");
     rt_->check(rt_->ov_infer_request_get_input_tensor(request_.get(), in_.out()), "reading the input tensor");
     rt_->check(rt_->ov_infer_request_get_output_tensor(request_.get(), out_.out()), "reading the output tensor");

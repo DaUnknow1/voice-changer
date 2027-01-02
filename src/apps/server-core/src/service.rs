@@ -7,7 +7,7 @@
 //! この層は、入力レートのまま 1 チャンク分ずつエンジンに渡し、返ってきた出力レートの音声をそのまま出力先へ渡す。
 use crate::{
     cache,
-    denoise::Denoiser,
+    denoise::{Denoiser, Device},
     device::{self, AudioShared, Capture, Render},
     error::{ServerCoreError, ServerCoreResult},
     logging::Burst,
@@ -420,6 +420,8 @@ pub struct NoiseStatus {
     /// ノイズ除去にかかった時間 (`proc_ms` に含まれる) と、ノイズ除去が加える遅れ (ms。無効なら 0)。
     pub denoise_ms: f64,
     pub denoise_delay_ms: f64,
+    /// ノイズ除去が動いている場所 ("cpu" / "npu"。無効なら "")。
+    pub denoise_device: &'static str,
 }
 
 impl Default for NoiseStatus {
@@ -431,6 +433,7 @@ impl Default for NoiseStatus {
             gain_db: 0.0,
             denoise_ms: 0.0,
             denoise_delay_ms: 0.0,
+            denoise_device: "",
         }
     }
 }
@@ -3534,11 +3537,16 @@ impl Worker {
                 }
             }
         }
+        let device = Device::new(&d.global.denoise_device, d.model_settings.chunk_ms());
         if let Some(limit) = d.global.denoise_limit()
-            && self.denoiser.is_none()
+            && self.denoiser.as_ref().is_none_or(|n| n.device() != device)
         {
+            // NPU 向けのコンパイルには、最初だけ数秒かかる (その間は無音)
+            self.set_status(|s| s.state = State::Loading);
+            self.denoiser = None;
+            self.denoising = false;
             let t0 = Instant::now();
-            match Denoiser::new(self.rates.0, limit) {
+            match Denoiser::new(self.rates.0, limit, device, &self.shared.cache_dir()) {
                 Ok(n) => self.denoiser = Some(n),
                 Err(e) => {
                     self.fail(format!("noise removal: {e}"));
@@ -3548,7 +3556,8 @@ impl Worker {
             }
             log_info!(
                 "engine",
-                "noise removal loaded ms={:.0}",
+                "noise removal loaded device={} ms={:.0}",
+                self.denoiser.as_ref().map_or("", |n| n.description()),
                 t0.elapsed().as_secs_f64() * 1000.0
             );
         }
@@ -3771,7 +3780,7 @@ impl Worker {
                 error = Some(e.to_string());
             }
         }
-        let (mut denoise_ms, mut denoise_delay_ms) = (0.0, 0.0);
+        let (mut denoise_ms, mut denoise_delay_ms, mut denoise_device) = (0.0, 0.0, "");
         let mut denoising = false;
         if !passthrough
             && let Some(limit) = self.desired.global.denoise_limit()
@@ -3788,6 +3797,7 @@ impl Worker {
             }
             denoise_ms = t.elapsed().as_secs_f64() * 1000.0;
             denoise_delay_ms = n.delay_ms();
+            denoise_device = n.device().name();
             denoising = true;
         }
         self.denoising = denoising;
@@ -3813,6 +3823,7 @@ impl Worker {
                 gain_db: n.gain_db,
                 denoise_ms,
                 denoise_delay_ms,
+                denoise_device,
             };
         }
         if let Some(e) = error {

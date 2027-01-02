@@ -412,6 +412,24 @@ RVCN_API int rvcn_backend_devices(int32_t backend, rvcn_device_info* out, int32_
  * openvino_dir; `reason`).  openvino_dir as in rvcn_stream_config.  The first call loads OpenVINO (up to a second or so). */
 RVCN_API int rvcn_npu_status(const char* openvino_dir, char* name, size_t name_size, char* reason, size_t reason_size);
 
+/* A network of the application (not of a voice, e.g. its noise removal) on the NPU.  `xml` and `weights`: the network as
+ * OpenVINO IR, copied.  `tensors`: all its inputs and outputs by name, float32, with the size they get; create sets
+ * `data` to the memory of each one, valid until destroy (inputs start as zeros).  run computes the outputs from the
+ * inputs and waits; nothing is kept between calls.  openvino_dir as in rvcn_stream_config; cache_dir (may be NULL) as
+ * there: compiling takes seconds the first time.  One thread at a time for each network. */
+typedef struct rvcn_npu_tensor {
+  const char* name;
+  const int64_t* dims;
+  int32_t rank;
+  int32_t is_input;
+  float* data; /* out */
+} rvcn_npu_tensor;
+typedef struct rvcn_npu_net rvcn_npu_net;
+RVCN_API int rvcn_npu_net_create(const char* xml, size_t xml_size, const void* weights, size_t weights_size, const char* openvino_dir,
+                                 const char* cache_dir, rvcn_npu_tensor* tensors, int32_t count, rvcn_npu_net** net);
+RVCN_API int rvcn_npu_net_run(rvcn_npu_net* net);
+RVCN_API void rvcn_npu_net_destroy(rvcn_npu_net* net);
+
 #ifdef __cplusplus
 }
 #endif

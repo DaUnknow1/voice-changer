@@ -165,6 +165,8 @@ pub struct GlobalSettings {
     pub denoise: bool,
     /// ノイズ除去で下げる量の上限 (dB)。100 では上限なし (大きいほど、騒がしいときに小さい声まで消えやすい)。 [即時]
     pub denoise_limit_db: f64,
+    /// ノイズ除去を動かす場所: "cpu" / "npu" (Intel の NPU)。エンジンは作り直さない。 [即時]
+    pub denoise_device: String,
     /// フィルタ: 変換の前の入力に、ハイパス (`highpass_hz`) とローパス (`lowpass_hz`) を掛ける。 [即時]
     pub noise_filter: bool,
     /// ハイパスの遮断周波数 (Hz)。これより低い音 (空調、机の振動、電源のハム音) を落とす。 [即時]
@@ -217,6 +219,7 @@ impl Default for GlobalSettings {
             noise_control: true,
             denoise: false,
             denoise_limit_db: 24.0,
+            denoise_device: "cpu".into(),
             noise_filter: false,
             highpass_hz: 100.0,
             lowpass_hz: 8000.0,
@@ -290,6 +293,11 @@ impl GlobalSettings {
                 "denoise_limit_db must be within 1..100",
             ));
         }
+        if !matches!(self.denoise_device.as_str(), "cpu" | "npu") {
+            return Err(ServerCoreError::invalid(
+                "denoise_device must be cpu or npu",
+            ));
+        }
         if !(20.0..=1000.0).contains(&self.highpass_hz) {
             return Err(ServerCoreError::invalid(
                 "highpass_hz must be within 20..1000",
@@ -359,10 +367,9 @@ impl GlobalSettings {
         match key {
             "input_gain_db" | "output_gain_db" | "monitor_gain_db" | "passthrough"
             | "max_backlog_sec" | "prevent_sleep" | "gpu_cache_max_gb" | "noise_control"
-            | "denoise" | "denoise_limit_db" | "noise_filter" | "highpass_hz" | "lowpass_hz"
-            | "noise_gate" | "noise_gate_db" | "level_match" | "level_match_rate" => {
-                Effect::Immediate
-            }
+            | "denoise" | "denoise_limit_db" | "denoise_device" | "noise_filter"
+            | "highpass_hz" | "lowpass_hz" | "noise_gate" | "noise_gate_db" | "level_match"
+            | "level_match_rate" => Effect::Immediate,
             _ => Effect::Rebuild,
         }
     }
@@ -564,6 +571,16 @@ mod tests {
         for key in ["gpu_device", "gpu_device_name", "feature_device"] {
             assert_eq!(GlobalSettings::effect(key), Effect::Rebuild);
         }
+        assert_eq!(old.denoise_device, "cpu");
+        assert_eq!(GlobalSettings::effect("denoise_device"), Effect::Immediate);
+        assert!(
+            GlobalSettings {
+                denoise_device: "gpu".into(),
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
         assert!(
             GlobalSettings {
                 feature_device: "gpu".into(),
