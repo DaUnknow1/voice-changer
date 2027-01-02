@@ -63,6 +63,8 @@ export interface GlobalSettings {
   passthrough: boolean;
   /** ノイズ対策 (ここから level_match_rate まで)。古いサーバには無い。 */
   noise_control?: boolean;
+  denoise?: boolean;
+  denoise_limit_db?: number;
   noise_filter?: boolean;
   highpass_hz?: number;
   lowpass_hz?: number;
@@ -236,6 +238,9 @@ export interface NoiseStatus {
   /** ノイズゲートが見ている入力の音量 (dBFS、無音は -120)。 */
   level_db: number;
   gain_db: number;
+  /** ノイズ除去の処理時間と、加わる遅れ (ms。無効なら 0)。古いサーバには無い。 */
+  denoise_ms?: number;
+  denoise_delay_ms?: number;
 }
 
 export interface Status {

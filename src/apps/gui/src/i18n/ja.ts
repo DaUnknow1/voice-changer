@@ -366,6 +366,11 @@ export const ja: Dict = {
     "このモデルは ContentVec 以外の特徴抽出モデルで学習されているため、軽量化モード 2 は軽量化モード 1 と同じ動作になります。",
   noiseControl: "ノイズ対策",
   noiseControlHelp: "入力に混ざったノイズが、声として変換されるのを抑えます。素通しには効きません。",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "フィルタ",
   noiseFilterHelp: "変換の前に、低い音 (空調、机の振動、電源のハム音) と高い音を取り除きます。",
   highpassHz: "ハイパス (Hz)",

@@ -382,6 +382,11 @@ export const el: Dict = {
   noiseControl: "Έλεγχος θορύβου",
   noiseControlHelp:
     "Εμποδίζει τον θόρυβο της εισόδου να μετατρέπεται σαν φωνή. Δεν επηρεάζει τη διέλευση χωρίς μετατροπή.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "Φίλτρο",
   noiseFilterHelp:
     "Αφαιρεί πριν από τη μετατροπή τους χαμηλούς ήχους (κλιματισμός, δονήσεις γραφείου, βόμβος ρεύματος) και τους υψηλούς.",

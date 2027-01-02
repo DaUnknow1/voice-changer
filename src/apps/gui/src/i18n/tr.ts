@@ -372,6 +372,11 @@ export const tr: Dict = {
     "Bu model ContentVec dışında bir öznitelik modeliyle eğitildiğinden hafif mod 2, hafif mod 1 ile aynı şekilde çalışır.",
   noiseControl: "Gürültü denetimi",
   noiseControlHelp: "Girişteki gürültünün ses gibi dönüştürülmesini önler. Doğrudan geçişte etkisizdir.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "Süzgeç",
   noiseFilterHelp:
     "Dönüştürmeden önce pes sesleri (klima, masa titreşimi, şebeke uğultusu) ve tiz sesleri kaldırır.",

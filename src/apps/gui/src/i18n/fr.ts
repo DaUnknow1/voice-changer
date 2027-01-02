@@ -384,6 +384,11 @@ export const fr: Dict = {
   noiseControl: "Réduction du bruit",
   noiseControlHelp:
     "Empêche le bruit présent dans l'entrée d'être converti comme une voix. Sans effet sur le mode direct.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "Filtre",
   noiseFilterHelp:
     "Supprime avant la conversion les sons graves (climatisation, vibrations du bureau, ronflement du secteur) et les sons aigus.",

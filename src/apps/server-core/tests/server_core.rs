@@ -251,7 +251,7 @@ fn model_store_and_settings() {
         .unwrap();
     // ノイズ対策: 既定は無効。どの項目も即時に反映され、範囲外は受け付けない
     assert!(s.global.noise_control && !s.global.noise_filter && !s.global.noise_gate);
-    assert!(!s.global.level_match);
+    assert!(!s.global.level_match && s.global.denoise_limit().is_none());
     assert_eq!(s.global.noise_config(), rvcn::NoiseConfig::default());
     let (s, changed) = server_core
         .patch_settings(&json!({"noise_filter": true, "noise_gate": true, "noise_gate_db": -45.0}))
@@ -279,6 +279,7 @@ fn model_store_and_settings() {
         }
     );
     for bad in [
+        json!({"denoise_limit_db": 0.0}),
         json!({"highpass_hz": 5.0}),
         json!({"lowpass_hz": 9000.0}),
         json!({"noise_gate_db": 1.0}),

@@ -7,6 +7,7 @@
 //! この層は、入力レートのまま 1 チャンク分ずつエンジンに渡し、返ってきた出力レートの音声をそのまま出力先へ渡す。
 use crate::{
     cache,
+    denoise::Denoiser,
     device::{self, AudioShared, Capture, Render},
     error::{ServerCoreError, ServerCoreResult},
     logging::Burst,
@@ -416,6 +417,9 @@ pub struct NoiseStatus {
     pub level_db: f32,
     /// 音量調整が掛けているゲイン (dB。無効なら 0)。
     pub gain_db: f32,
+    /// ノイズ除去にかかった時間 (`proc_ms` に含まれる) と、ノイズ除去が加える遅れ (ms。無効なら 0)。
+    pub denoise_ms: f64,
+    pub denoise_delay_ms: f64,
 }
 
 impl Default for NoiseStatus {
@@ -425,6 +429,8 @@ impl Default for NoiseStatus {
             gated_blocks: 0,
             level_db: -120.0,
             gain_db: 0.0,
+            denoise_ms: 0.0,
+            denoise_delay_ms: 0.0,
         }
     }
 }
@@ -2482,6 +2488,10 @@ struct Worker {
     pass: Option<Resampler>,
     /// 直前のブロックが素通しだったか。
     passthrough: bool,
+    /// ノイズ除去 (初めて使うときに読み込み、無効にしても持っておく)。
+    denoiser: Option<Denoiser>,
+    /// 直前のブロックにノイズ除去を掛けたか (false なら、次に掛けるときに履歴を消す)。
+    denoising: bool,
     /// エンジンに設定してある (入力レート, 出力レート)。
     rates: (u32, u32),
     /// いま相手にしているストリームポートの接続。
@@ -2534,6 +2544,8 @@ impl Worker {
             io: None,
             pass: None,
             passthrough: false,
+            denoiser: None,
+            denoising: false,
             rates: (0, 0),
             session: None,
             times: Vec::with_capacity(512),
@@ -3503,6 +3515,7 @@ impl Worker {
                     if let Some(p) = self.pass.as_mut() {
                         p.reset();
                     }
+                    self.denoising = false;
                     self.sync_rates();
                     self.shared.port.discard_input();
                     self.reset_perf();
@@ -3520,6 +3533,24 @@ impl Worker {
                     return;
                 }
             }
+        }
+        if let Some(limit) = d.global.denoise_limit()
+            && self.denoiser.is_none()
+        {
+            let t0 = Instant::now();
+            match Denoiser::new(self.rates.0, limit) {
+                Ok(n) => self.denoiser = Some(n),
+                Err(e) => {
+                    self.fail(format!("noise removal: {e}"));
+                    self.mark_applied(generation);
+                    return;
+                }
+            }
+            log_info!(
+                "engine",
+                "noise removal loaded ms={:.0}",
+                t0.elapsed().as_secs_f64() * 1000.0
+            );
         }
         // 即時反映の項目
         if let Some((_, engine)) = self.engine.as_mut() {
@@ -3611,6 +3642,7 @@ impl Worker {
             if let Some(p) = self.pass.as_mut() {
                 p.reset();
             }
+            self.denoising = false;
         }
         if self.pass.is_none() {
             self.pass = Some(Resampler::new(in_rate, out_rate));
@@ -3739,6 +3771,26 @@ impl Worker {
                 error = Some(e.to_string());
             }
         }
+        let (mut denoise_ms, mut denoise_delay_ms) = (0.0, 0.0);
+        let mut denoising = false;
+        if !passthrough
+            && let Some(limit) = self.desired.global.denoise_limit()
+            && let Some(n) = self.denoiser.as_mut()
+        {
+            let t = Instant::now();
+            n.set_rate(self.rates.0);
+            n.set_limit_db(limit);
+            if !self.denoising {
+                n.reset();
+            }
+            if let Err(e) = n.process(&mut self.buf_in) {
+                error = Some(format!("noise removal: {e}"));
+            }
+            denoise_ms = t.elapsed().as_secs_f64() * 1000.0;
+            denoise_delay_ms = n.delay_ms();
+            denoising = true;
+        }
+        self.denoising = denoising;
         if error.is_some() {
             // 下で止める
         } else if passthrough {
@@ -3759,6 +3811,8 @@ impl Worker {
                 gated_blocks: n.gated_chunks,
                 level_db: n.level_db,
                 gain_db: n.gain_db,
+                denoise_ms,
+                denoise_delay_ms,
             };
         }
         if let Some(e) = error {

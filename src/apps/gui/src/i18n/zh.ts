@@ -346,6 +346,11 @@ export const zh: Dict = {
   liteMode2Model: "此模型使用 ContentVec 以外的特征提取模型训练,因此轻量模式 2 的行为与轻量模式 1 相同。",
   noiseControl: "噪声处理",
   noiseControlHelp: "抑制输入中的噪声被当作人声转换。对直通无效。",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "滤波器",
   noiseFilterHelp: "在转换之前去除低频声音(空调、桌面振动、电源哼声)和高频声音。",
   highpassHz: "高通 (Hz)",

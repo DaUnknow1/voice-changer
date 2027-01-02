@@ -361,6 +361,11 @@ export const ar: Dict = {
     "دُرِّب هذا النموذج بنموذج استخراج خصائص غير ContentVec، لذلك يعمل الوضع الخفيف 2 مثل الوضع الخفيف 1.",
   noiseControl: "التحكم في الضوضاء",
   noiseControlHelp: "يمنع تحويل الضوضاء الموجودة في الإدخال كما لو كانت صوتًا بشريًا. لا يؤثر في وضع التمرير.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "المرشّح",
   noiseFilterHelp:
     "يزيل قبل التحويل الأصوات المنخفضة (المكيّف، اهتزاز المكتب، طنين الكهرباء) والأصوات العالية.",

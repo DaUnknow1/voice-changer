@@ -365,6 +365,11 @@ export const ko: Dict = {
     "이 모델은 ContentVec이 아닌 특징 추출 모델로 학습되었으므로, 경량 모드 2가 경량 모드 1과 같게 동작합니다.",
   noiseControl: "노이즈 대책",
   noiseControlHelp: "입력에 섞인 노이즈가 목소리로 변환되는 것을 줄입니다. 바이패스에는 적용되지 않습니다.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "필터",
   noiseFilterHelp: "변환 전에 낮은 소리(에어컨, 책상 진동, 전원 험)와 높은 소리를 제거합니다.",
   highpassHz: "하이패스 (Hz)",

@@ -158,9 +158,13 @@ pub struct GlobalSettings {
     pub max_backlog_cs: u32,
     /// 変換せず素通し。 [即時]
     pub passthrough: bool,
-    /// ノイズ対策の全体の切り替え。false なら下の 3 つ (フィルタ / ノイズゲート / 音量調整) はどれも働かない。
-    /// 3 つとも既定は false なので、既定では何も働かない。素通しには効かない。 [即時]
+    /// ノイズ対策の全体の切り替え。false なら下の 4 つ (ノイズ除去 / フィルタ / ノイズゲート / 音量調整) はどれも働かない。
+    /// 4 つとも既定は false なので、既定では何も働かない。素通しには効かない。 [即時]
     pub noise_control: bool,
+    /// ノイズ除去 (DeepFilterNet3): 変換の前の入力から、声以外の音を取り除く。遅延が 30 ms 増える。 [即時]
+    pub denoise: bool,
+    /// ノイズ除去で下げる量の上限 (dB)。100 では上限なし。 [即時]
+    pub denoise_limit_db: f64,
     /// フィルタ: 変換の前の入力に、ハイパス (`highpass_hz`) とローパス (`lowpass_hz`) を掛ける。 [即時]
     pub noise_filter: bool,
     /// ハイパスの遮断周波数 (Hz)。これより低い音 (空調、机の振動、電源のハム音) を落とす。 [即時]
@@ -211,6 +215,8 @@ impl Default for GlobalSettings {
             max_backlog_cs: 40,
             passthrough: false,
             noise_control: true,
+            denoise: false,
+            denoise_limit_db: 100.0,
             noise_filter: false,
             highpass_hz: 100.0,
             lowpass_hz: 8000.0,
@@ -233,6 +239,10 @@ impl GlobalSettings {
     }
     pub fn max_backlog_ms(&self) -> u32 {
         self.max_backlog_cs * 10
+    }
+    /// ノイズ除去で下げる量の上限 (dB)。ノイズ除去が無効なら None。
+    pub fn denoise_limit(&self) -> Option<f32> {
+        (self.noise_control && self.denoise).then_some(self.denoise_limit_db as f32)
     }
     /// エンジンに渡すノイズ対策の設定 (`noise_control` と、その処理の切り替えの両方が true のものだけ有効)。
     pub fn noise_config(&self) -> rvcn::NoiseConfig {
@@ -274,6 +284,11 @@ impl GlobalSettings {
                     "{what} must be within -60..24 dB"
                 )));
             }
+        }
+        if !(1.0..=100.0).contains(&self.denoise_limit_db) {
+            return Err(ServerCoreError::invalid(
+                "denoise_limit_db must be within 1..100",
+            ));
         }
         if !(20.0..=1000.0).contains(&self.highpass_hz) {
             return Err(ServerCoreError::invalid(
@@ -344,8 +359,10 @@ impl GlobalSettings {
         match key {
             "input_gain_db" | "output_gain_db" | "monitor_gain_db" | "passthrough"
             | "max_backlog_sec" | "prevent_sleep" | "gpu_cache_max_gb" | "noise_control"
-            | "noise_filter" | "highpass_hz" | "lowpass_hz" | "noise_gate" | "noise_gate_db"
-            | "level_match" | "level_match_rate" => Effect::Immediate,
+            | "denoise" | "denoise_limit_db" | "noise_filter" | "highpass_hz" | "lowpass_hz"
+            | "noise_gate" | "noise_gate_db" | "level_match" | "level_match_rate" => {
+                Effect::Immediate
+            }
             _ => Effect::Rebuild,
         }
     }

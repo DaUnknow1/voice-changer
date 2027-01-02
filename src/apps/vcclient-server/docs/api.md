@@ -204,7 +204,9 @@ SOLA、index 検索) はコア API の中で行われ、設定項目の名前と
 | `monitor_gain_db` | 0 | −60〜24。モニタ出力の音量 (出力ゲインとは独立) | immediate |
 | `max_backlog_sec` | 0.40 | 0.05〜10.00。入力の滞留がこれを超えたら古い入力を捨てる | immediate |
 | `passthrough` | false | 変換せず素通し | immediate |
-| `noise_control` | true | ノイズ対策の全体の切り替え (下記)。false なら、下の 7 項目はどれも働かない | immediate |
+| `noise_control` | true | ノイズ対策の全体の切り替え (下記)。false なら、下の 9 項目はどれも働かない | immediate |
+| `denoise` | false | ノイズ除去 (DeepFilterNet3): 変換の前の入力から、声以外の音を取り除く。遅延が約 30 ms 増え、入力 1 秒あたり CPU 1 コアを 0.1 秒ほど使う | immediate |
+| `denoise_limit_db` | 100 | 1〜100。ノイズ除去で下げる量の上限 (dB)。100 では上限なし | immediate |
 | `noise_filter` | false | フィルタ: 変換の前の入力に、ハイパスとローパスを掛ける | immediate |
 | `highpass_hz` | 100 | 20〜1000。ハイパスの遮断周波数 (Hz) | immediate |
 | `lowpass_hz` | 8000 | 1000〜8000。ローパスの遮断周波数 (Hz)。8000 ではローパスを掛けない | immediate |
@@ -238,8 +240,8 @@ GPU の一覧を出さないバックエンド (`directml` 以外) では、名�
 - 実際にどこで動いているかは `status.engine.feature_device` で分かる。
 
 **ノイズ対策 (`noise_control`)**: 入力に混ざったノイズが、声として変換されるのを抑える。全体の切り替え (`noise_control`) と、
-3 つの処理それぞれの切り替え (`noise_filter` / `noise_gate` / `level_match`) があり、両方が true の処理だけが働く。既定は
-3 つの処理がどれも false なので、何も働かない (変換結果は変わらない)。処理の順は、入力ゲイン → フィルタ → 音量の測定 →
+4 つの処理それぞれの切り替え (`denoise` / `noise_filter` / `noise_gate` / `level_match`) があり、両方が true の処理だけが働く。既定は
+4 つの処理がどれも false なので、何も働かない (変換結果は変わらない)。処理の順は、入力ゲイン → ノイズ除去 → フィルタ → 音量の測定 →
 ノイズゲート → 変換 → 音量調整 → 出力ゲイン。素通し (`passthrough`) には効かない。
 
 - **フィルタ**: 低い音のノイズ (空調、机の振動、電源のハム音) を、変換にも、下の 2 つの音量の測定にも入れない。8 kHz より上は、

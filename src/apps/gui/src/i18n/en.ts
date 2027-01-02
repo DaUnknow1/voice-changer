@@ -372,6 +372,11 @@ export const en = {
   noiseControl: "Noise control",
   noiseControlHelp:
     "Keeps noise in the input from being converted as if it were voice. Has no effect on passthrough.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "Filter",
   noiseFilterHelp:
     "Removes low sounds (air conditioning, desk rumble, mains hum) and high sounds before the conversion.",

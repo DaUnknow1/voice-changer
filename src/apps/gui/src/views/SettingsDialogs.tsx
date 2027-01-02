@@ -13,20 +13,23 @@ import { DeviceErrorNotice, DeviceSelect, ExclusiveCheck, useMonitorBlocked } fr
 import { actions, client, dismissHint, netActions, refreshCache, run, useStore, useT } from "../store";
 
 /**
- * ノイズ対策 (音声設定の末尾。入力がサーバのデバイスでもブラウザでも効く)。見出しを押すと、3 つの処理
- * (フィルタ / ノイズゲート / 音量調整) の切り替えが開く。どれかが有効なら、はじめから開いておく。
+ * ノイズ対策 (音声設定の末尾。入力がサーバのデバイスでもブラウザでも効く)。見出しを押すと、4 つの処理
+ * (ノイズ除去 / フィルタ / ノイズゲート / 音量調整) の切り替えが開く。どれかが有効なら、はじめから開いておく。
  * それぞれの数値は、その処理が有効のときだけ出す。
  */
+type NoiseKey = "denoise" | "noise_filter" | "noise_gate" | "level_match";
+
 function NoiseSection() {
   const t = useT();
   const g = useStore((s) => s.settings?.global);
   const noise = useStore((s) => (s.status?.state === "running" ? s.status.noise : undefined));
   // サーバ側の全体の切り替え (noise_control) は画面に出さない: 個別の切り替えを入れるときに、一緒に有効にする
-  const on = (key: "noise_filter" | "noise_gate" | "level_match") =>
-    g?.noise_control === true && g[key] === true;
-  const [open, setOpen] = useState(() => on("noise_filter") || on("noise_gate") || on("level_match"));
+  const on = (key: NoiseKey) => g?.noise_control === true && g[key] === true;
+  const [open, setOpen] = useState(
+    () => on("denoise") || on("noise_filter") || on("noise_gate") || on("level_match"),
+  );
   if (!g || g.noise_control === undefined) return null;
-  const check = (key: "noise_filter" | "noise_gate" | "level_match", label: string, help: string) => (
+  const check = (key: NoiseKey, label: string, help: string) => (
     <>
       <label className="check">
         <input
@@ -37,9 +40,10 @@ function NoiseSection() {
             void actions.patch(
               g.noise_control
                 ? { [key]: e.target.checked }
-                : // 全体が無効だった: ほかの 2 つが勝手に有効にならないよう、まとめて設定する
+                : // 全体が無効だった: ほかの処理が勝手に有効にならないよう、まとめて設定する
                   {
                     noise_control: true,
+                    denoise: false,
                     noise_filter: false,
                     noise_gate: false,
                     level_match: false,
@@ -68,6 +72,21 @@ function NoiseSection() {
       <summary>{t("noiseControl")}</summary>
       <div className="stack tight">
         <span className="muted small">{t("noiseControlHelp")}</span>
+        {g.denoise !== undefined ? check("denoise", t("denoise"), t("denoiseHelp")) : null}
+        {on("denoise") ? (
+          <Rows>
+            <Slider
+              label={t("denoiseLimitDb")}
+              note={t("denoiseLimitHelp")}
+              value={g.denoise_limit_db ?? 100}
+              min={6}
+              max={100}
+              step={1}
+              testId="denoise-limit-db"
+              onChange={(v) => void actions.patch({ denoise_limit_db: v })}
+            />
+          </Rows>
+        ) : null}
         {check("noise_filter", t("noiseFilter"), t("noiseFilterHelp"))}
         {on("noise_filter") ? (
           <Rows>

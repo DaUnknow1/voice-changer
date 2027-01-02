@@ -372,6 +372,11 @@ export const la: Dict = {
   noiseControl: "Strepitus moderatio",
   noiseControlHelp:
     "Vetat ne strepitus in sono accepto tamquam vox convertatur. Sonum sine conversione transmissum non tangit.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "Colum",
   noiseFilterHelp:
     "Ante conversionem sonos graves (machinae aeris, mensae tremorem, bombum electricum) et acutos removet.",

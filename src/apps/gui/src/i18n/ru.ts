@@ -374,6 +374,11 @@ export const ru: Dict = {
     "Эта модель обучена с моделью признаков, отличной от ContentVec, поэтому облегчённый режим 2 работает так же, как облегчённый режим 1.",
   noiseControl: "Подавление шума",
   noiseControlHelp: "Не даёт шуму на входе преобразовываться как голос. На сквозной режим не влияет.",
+  denoise: "Noise removal (DeepFilterNet)",
+  denoiseHelp:
+    "Removes background sound (fans, typing, traffic) and keeps the voice. Adds about 30 ms of delay and uses the processor. Leave it off in a quiet room, because it changes the voice slightly.",
+  denoiseLimitDb: "Strength (dB)",
+  denoiseLimitHelp: "The most that background sound is lowered. At 100 there is no limit.",
   noiseFilter: "Фильтр",
   noiseFilterHelp:
     "Перед преобразованием убирает низкие звуки (кондиционер, вибрация стола, фон сети) и высокие звуки.",
